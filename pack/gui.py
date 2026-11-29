@@ -55,6 +55,7 @@ def main():
         ("WITCHER: instalacion guiada", lambda: run_wizard()),
         ("Modelos descargados", lambda: run(["models"])),
         ("Modelo HF: subir BYAKKO-GAME a Hugging Face", lambda: run_hf_upload()),
+        ("OBRERO VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["obrero", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

@@ -406,3 +406,28 @@ python hf-model/subir.py TU-USUARIO/byakko-game --gguf models/BYAKKO-GAME-Q4_K_M
 HF gratis aguanta 100 GB en repos privados y hasta 500 GB por archivo: tu
 GGUF de ~22.7 GB entra holgado. Tambien disponible en el menu PORTABLE
 (opcion 13) y en la GUI compacta (boton "Modelo HF").
+
+## EL OBRERO: el bot que hace el 95% del trabajo
+
+El set de LLMs convertido en un obrero autonomo. Le das la mision y el
+planifica, ejecuta, verifica y te entrega el informe. Vos solo firmas.
+
+```bash
+./bin/llm obrero -m "ordena la carpeta demo-project y hace un backup en backup/" --auto --ngl 999 --cpu-moe -c 4096
+```
+
+Corre como un videojuego: HUD con HP (presupuesto de turnos), XP por paso
+concreto, subida de nivel cada 50 XP, turnos enumerados, engrama (+15 XP por
+dato guardado) y botin final (informe del obrero). GAME OVER si se agotan
+los turnos.
+
+Herramientas del obrero: `cmd` (comandos), `read`/`write`/`list` (archivos,
+sandbox: solo dentro del stack o de la carpeta actual), `remember` (engrama
+permanente en `mem/obrero.jsonl`, sobrevive sesiones) y `done` (informe).
+
+Seguridad: `format`, `diskpart`, `shutdown`, `bcdedit` y demas
+destructivos estan BLOQUEADOS siempre, incluso con `--auto`. Comandos
+delicados (`del /s`, `rm -rf`, `git push`, `pip install`) piden permiso
+salvo en modo auto. Auto-refresh de contexto: si se llena, resume y sigue.
+
+En el menu PORTABLE (opcion 14) y en la GUI compacta (boton OBRERO).

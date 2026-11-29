@@ -594,6 +594,191 @@ def cmd_boss(model_query, threads, port, ctx, ngl):
         proc.terminate()
 
 
+OBRERO_ENGRAMA = os.path.join(MEM_DIR, "obrero.jsonl")
+OBRERO_LOG_DIR = os.path.join(STACK_ROOT, "chat-log")
+
+OBRERO_BLOQUEADOS = re.compile(
+    r"\b(format\s|diskpart|shutdown|bcdedit|vssadmin|cipher\s+/w|"
+    r"reg\s+(add|delete)|netsh|wmic\s+.*delete)", re.I)
+OBRERO_PELIGROSOS = re.compile(
+    r"(\bdel\s+/[sq]|\brd\s+/s|\brmdir\s+/s|remove-item\s.*-recurse|"
+    r"\brm\s+-[rf]+|\bgit\s+push|\bpip\s+install|\bnpm\s+(install|i)\b)", re.I)
+
+OBRERO_SYS = """Sos EL OBRERO, un bot aut\u00f3nomo que trabaja para tu jefe. Hac\u00e9s el 95% del trabajo: el jefe s\u00f3lo da la misi\u00f3n y lee el informe final.
+
+MISI\u00d3N ACTUAL:
+{mission}
+
+REGLAS:
+1. En cada turno respond\u00e9 SOLO un JSON con una acci\u00f3n, sin texto fuera del JSON. Herramientas:
+   {{"tool": "cmd", "command": "..."}}          correr un comando (en la carpeta de trabajo)
+   {{"tool": "read", "path": "..."}}            leer un archivo
+   {{"tool": "write", "path": "...", "content": "..."}}  crear o sobrescribir un archivo
+   {{"tool": "list", "path": "..."}}            listar una carpeta
+   {{"tool": "remember", "text": "..."}}        grabar un dato en la engrama permanente
+   {{"tool": "done", "report": "..."}}          terminar con el informe final para el jefe
+2. Pens\u00e1s como capataz: primero explor\u00e1s (list/read), despu\u00e9s actu\u00e1s, y verific\u00e1s el resultado con otra acci\u00f3n antes de dar nada por hecho.
+3. Trabaj\u00e1s por pasos chicos y concretos. Un paso = una acci\u00f3n.
+4. No preguntes: decid\u00ed solo y seguí. Si algo falla, prob\u00e1 otro camino. Regist\u00e1 con remember los datos que vas a necesitar m\u00e1s adelante.
+5. Cuando la misi\u00f3n est\u00e1 cumplida y verificada, cerr\u00e1s con done y un informe claro: qu\u00e9 hiciste, qu\u00e9 qued\u00f3, qu\u00e9 falta.
+6. Los archivos se manejan dentro de la carpeta de trabajo. Nada de destino fuera de ah\u00ed.
+"""
+
+
+def obrero_sandbox(path):
+    if not os.path.isabs(path):
+        path = os.path.join(STACK_ROOT, path)
+    path = os.path.realpath(path)
+    permitidas = (os.path.realpath(STACK_ROOT), os.path.realpath(os.getcwd()))
+    if any(path == p or path.startswith(p + os.sep) for p in permitidas):
+        return path
+    return None
+
+
+def obrero_tool(action, workdir):
+    tool = action.get("tool", "")
+    if tool == "cmd":
+        command = str(action.get("command", ""))[:2000]
+        if OBRERO_BLOQUEADOS.search(command):
+            return "BLOQUEADO (comando destructivo prohibido, no se ejecuta ni en modo auto): " + command
+        try:
+            r = subprocess.run(command, shell=True, cwd=workdir, timeout=180,
+                               capture_output=True, text=True, errors="replace")
+            out = ((r.stdout or "") + (r.stderr or "")).strip()[:3000]
+            return f"exit={r.returncode}\n{out or '(sin salida)'}"
+        except subprocess.TimeoutExpired:
+            return "TIMEOUT: el comando corrio mas de 180s y se corto"
+    if tool == "read":
+        p = obrero_sandbox(str(action.get("path", "")))
+        if not p or not os.path.isfile(p):
+            return f"ERROR: no puedo leer {action.get('path')} (fuera de la carpeta de trabajo o inexistente)"
+        with open(p, errors="replace") as f:
+            return f.read()[:3000]
+    if tool == "write":
+        p = obrero_sandbox(str(action.get("path", "")))
+        if not p:
+            return f"ERROR: no puedo escribir fuera de la carpeta de trabajo: {action.get('path')}"
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(str(action.get("content", "")))
+        return f"OK: escrito {p} ({len(str(action.get('content', '')))} bytes)"
+    if tool == "list":
+        p = obrero_sandbox(str(action.get("path") or "."))
+        if not p or not os.path.isdir(p):
+            return f"ERROR: carpeta invalida: {action.get('path')}"
+        entries = sorted(os.listdir(p))[:200]
+        return "\n".join(("[D] " if os.path.isdir(os.path.join(p, e)) else "[F] ") + e for e in entries)
+    if tool == "remember":
+        os.makedirs(MEM_DIR, exist_ok=True)
+        with open(OBRERO_ENGRAMA, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M"),
+                                "text": str(action.get("text", ""))[:500]},
+                               ensure_ascii=False) + "\n")
+        return "OK: grabado en la engrama"
+    if tool == "done":
+        return None
+    return f"ERROR: herramienta desconocida '{tool}'. Us\u00e1 una de: cmd, read, write, list, remember, done"
+
+
+def cmd_obrero(model_query, mission, steps, ctx, threads, ngl=0,
+               device=None, ts=None, turbo=False, sm=None, auto=False):
+    model = find_model(model_query)
+    workdir = os.getcwd()
+    os.makedirs(OBRERO_LOG_DIR, exist_ok=True)
+    log_path = os.path.join(OBRERO_LOG_DIR, time.strftime("obrero-%Y%m%d-%H%M%S.log"))
+    engrama = ""
+    if os.path.exists(OBRERO_ENGRAMA):
+        with open(OBRERO_ENGRAMA, encoding="utf-8") as f:
+            lineas = [json.loads(l) for l in f if l.strip()][-10:]
+        if lineas:
+            engrama = "\nENGRAMA (memoria de misiones previas):\n" + "\n".join(
+                f"- {d['ts']}: {d['text']}" for d in lineas)
+    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm)
+    log = open(log_path, "a", encoding="utf-8")
+    xp = [0]
+
+    def hud_nivel():
+        nivel = xp[0] // 50 + 1
+        print(f"\033[35m[SUBISTE DE NIVEL: {nivel}] +50 XP de trabajo real\033[0m")
+
+    print("=" * 60)
+    print("\033[33m  BYAKKO OBRERO - MODO VIDEOJUEGO\033[0m")
+    print("=" * 60)
+    print(f"  MISION: {mission}")
+    print(f"  HP (presupuesto de turnos): {steps}   XP: 0   NIVEL: 1")
+    print(f"  MODELO: {os.path.basename(model)}")
+    print(f"  MODO: {'AUTO TOTAL (el 95% es suyo)' if auto else 'SUPERVISADO (pide permiso en comandos delicados)'}")
+    print(f"  LOG: {log_path}")
+    print("=" * 60)
+    messages = [{"role": "system", "content": OBRERO_SYS.format(mission=mission) + engrama},
+                {"role": "user", "content": "Arranca la mision. Primera accion en JSON."}]
+    informe = None
+    try:
+        for paso in range(1, steps + 1):
+            messages, refresco = refresh_context(port, messages, ctx)
+            if refresco:
+                print("[contexto refrescado: resumen automatico, la memoria no se pierde]")
+            try:
+                reply = ask_once(port, messages, 400)
+            except Exception as e:
+                print(f"[{paso}] ERROR de modelo: {e}")
+                break
+            log.write(f"\n=== PASO {paso} ===\n{reply}\n")
+            m = re.search(r"\{.*\}", reply, re.S)
+            if not m:
+                messages += [{"role": "assistant", "content": reply},
+                             {"role": "user", "content": "Eso no es una accion. Respondé SOLO el JSON de una herramienta."}]
+                continue
+            try:
+                action = json.loads(m.group(0))
+            except json.JSONDecodeError:
+                messages += [{"role": "assistant", "content": reply},
+                             {"role": "user", "content": "JSON invalido. De nuevo, SOLO el JSON."}]
+                continue
+            tool = action.get("tool", "?")
+            detalle = str(action.get("command") or action.get("path") or action.get("text") or "")[:90]
+            print(f"\033[36m[TURNO {paso:02d}/{steps}] {tool.upper()}>\033[0m {detalle}")
+            if tool == "cmd" and OBRERO_PELIGROSOS.search(str(action.get("command", ""))) and not auto:
+                ok = input("    \033[33m[EVENTO] comando delicado. Permitis? [s/N]\033[0m ").strip().lower() == "s"
+                if not ok:
+                    resultado = "DENEGADO por el jefe. Elegi otro camino."
+                else:
+                    resultado = obrero_tool(action, workdir)
+            else:
+                resultado = obrero_tool(action, workdir)
+            if resultado is None:
+                print("\033[33m\n=== BOSS DERROTADO: MISION CUMPLIDA ===\033[0m")
+                print(f"\033[35m[XP FINAL: {xp[0]} | NIVEL {xp[0] // 50 + 1} | TURNOS USADOS: {paso}/{steps}]\033[0m")
+                informe = str(action.get("report", ""))
+                break
+            if str(resultado).startswith(("OK", "exit=0")):
+                xp[0] += 10
+                tag = "\033[32m[OK +10 XP]\033[0m"
+                if xp[0] % 50 == 0:
+                    hud_nivel()
+            elif str(resultado).startswith(("ERROR", "DENEGADO", "TIMEOUT", "BLOQUEADO")):
+                tag = "\033[31m[FALLO]\033[0m"
+            else:
+                tag = "\033[36m[DATA]\033[0m"
+            if tool == "remember":
+                xp[0] += 15
+                tag = f"\033[35m[ENGRAMA +15 XP | TOTAL {xp[0]}]\033[0m"
+            preview = str(resultado)[:400].replace("\n", " | ")
+            print(f"    {tag} {preview}")
+            log.write(f"RESULTADO: {str(resultado)[:2000]}\n")
+            messages += [{"role": "assistant", "content": reply},
+                         {"role": "user", "content": f"RESULTADO DE LA ACCION:\n{str(resultado)[:3000]}\n\nSiguiente accion (JSON). Si la mision esta cumplida y verificada, cerrá con done y el informe."}]
+        else:
+            informe = (f"GAME OVER: se agoto el presupuesto de {steps} turnos. "
+                       f"XP final: {xp[0]}. Log completo: {log_path}")
+    finally:
+        proc.terminate()
+        log.close()
+    print("\n\033[33m=== BOTIN: INFORME DEL OBRERO ===\033[0m")
+    print(informe or "(sin informe: se corto el turno)")
+    return 0
+
+
 def cmd_cloud(model, prompt, n, system):
     key = os.environ.get("MISTRAL_API_KEY")
     if not key:
@@ -626,7 +811,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -751,6 +936,19 @@ def main():
     p_boss.add_argument("--port", type=int, default=8080)
     p_boss.add_argument("-c", "--ctx", type=int, default=8192)
     p_boss.add_argument("--ngl", type=int, default=0)
+    p_obrero = sub.add_parser("obrero", help="bot autonomo en modo videojuego: hace el 95% del trabajo")
+    p_obrero.add_argument("model", nargs="?", default=None)
+    p_obrero.add_argument("-m", "--mission", required=True, help="la mision del jefe, en palabras simples")
+    p_obrero.add_argument("--steps", type=int, default=25, help="presupuesto de turnos (HP)")
+    p_obrero.add_argument("-t", type=int, default=os.cpu_count())
+    p_obrero.add_argument("--ngl", type=int, default=0)
+    p_obrero.add_argument("-c", "--ctx", type=int, default=4096)
+    p_obrero.add_argument("--device", default=None)
+    p_obrero.add_argument("--ts", default=None)
+    p_obrero.add_argument("--turbo", action="store_true")
+    p_obrero.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"])
+    p_obrero.add_argument("--auto", action="store_true",
+                          help="auto total: no pregunta nada (los comandos destructivos siguen bloqueados)")
     p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
     p_ide.add_argument("model", nargs="?", default="mistral-7b")
     p_ide.add_argument("-t", type=int, default=os.cpu_count())
@@ -759,7 +957,7 @@ def main():
     p_ide.add_argument("--ngl", type=int, default=0)
     p_ide.add_argument("--root", default=None, help="carpeta del proyecto")
     a = ap.parse_args()
-    if a.cmd in ("ask", "chat", "serve", "run", "boss", "ide") and not LLAMA_SERVER:
+    if a.cmd in ("ask", "chat", "serve", "run", "boss", "ide", "obrero") and not LLAMA_SERVER:
         sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
                  "llama-server.exe junto a bin/ (modo portable).")
     if a.cmd == "models":
@@ -778,6 +976,9 @@ def main():
         cmd_serve(a.model, a.t, a.port or free_port(), a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
     elif a.cmd == "run":
         cmd_run(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "obrero":
+        cmd_obrero(a.model, a.mission, a.steps, a.ctx, a.t, a.ngl,
+                   a.device, a.ts, a.turbo, a.sm, a.auto)
     elif a.cmd == "cloud":
         cmd_cloud(a.model, a.prompt, a.n, a.system)
     elif a.cmd == "boss":
