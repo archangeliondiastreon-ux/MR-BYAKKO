@@ -19,6 +19,11 @@ def run(args, use_python=False):
     subprocess.Popen(cmd, cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_kobold():
+    subprocess.Popen(["python", os.path.join(ROOT, "pack", "kobold.py")],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def main():
     win = tk.Tk()
     win.title("LLMPack - Portable Premium")
@@ -36,6 +41,7 @@ def main():
         ("Boss: el Don atiende las llamadas", lambda: run(["boss", "--port", "8080"])),
         ("IDE Premium Deluxe", lambda: run(["ide"])),
         ("Chat web Premium (Chrome, 8088)", lambda: run(["--port", "8088"], use_python=True)),
+        ("KoboldCpp (motor listo para usar)", lambda: run_kobold()),
         ("Modelos descargados", lambda: run(["models"])),
     ]
     for text, fn in buttons:
