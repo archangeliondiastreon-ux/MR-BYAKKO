@@ -24,6 +24,11 @@ def run_kobold():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_wizard():
+    subprocess.Popen(["python", os.path.join(ROOT, "pack", "wizard.py")],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def main():
     win = tk.Tk()
     win.title("LLMPack - Portable Premium")
@@ -42,6 +47,7 @@ def main():
         ("IDE Premium Deluxe", lambda: run(["ide"])),
         ("Chat web Premium (Chrome, 8088)", lambda: run(["--port", "8088"], use_python=True)),
         ("KoboldCpp (motor listo para usar)", lambda: run_kobold()),
+        ("WITCHER: instalacion guiada", lambda: run_wizard()),
         ("Modelos descargados", lambda: run(["models"])),
     ]
     for text, fn in buttons:

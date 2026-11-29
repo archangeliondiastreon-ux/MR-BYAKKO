@@ -330,9 +330,14 @@ PORTABLE.cmd        \# menú: chat, turbo, servidor, boss, IDE, chat web
 bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
 ```
 
-Sin compilar: bajá `llama-server.exe` (paquete CUDA) de las releases de
-llama.cpp y dejalo junto a `bin\` — la CLI lo encuentra sola (build local,
-luego `bin\`, luego PATH).
+Sin compilar: doble clic en **`pack\wizard.py`** (El Witcher of
+Installations): wizard gráfico de 4 pasos que chequea tu sistema, baja el
+motor precompilado oficial (Vulkan 38MB para 4070+780M, CUDA 727MB para
+máximo jugo, o CPU 24MB), extrae `llama-server.exe` a `bin\`, te ofrece
+KoboldCpp y cierra con el doctor. O a mano: bajá el zip de
+https://github.com/ggml-org/llama.cpp/releases y dejá `llama-server.exe`
+junto a `bin\` — la CLI lo encuentra sola (build local, luego `bin\`,
+luego PATH).
 
 ## Turbo (exprimir el último giga)
 

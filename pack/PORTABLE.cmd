@@ -18,8 +18,9 @@ echo   6) Chat web Premium Deluxe (Chrome, 8088)
 echo   7) Modelos descargados
 echo   8) Doctor (chequeo de salud del stack)
 echo   9) KoboldCpp (motor listo para usar, auto-descarga)
-echo   10) GUI compacta (ventanita con botones)
-echo   11) Salir
+echo   10) WITCHER: instalacion guiada paso a paso
+echo   11) GUI compacta (ventanita con botones)
+echo   12) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -31,8 +32,9 @@ if "%OP%"=="6" python bin\chatui.py --port 8088
 if "%OP%"=="7" bin\llm.cmd models
 if "%OP%"=="8" bin\llm.cmd doctor
 if "%OP%"=="9" pack\kobold.cmd
-if "%OP%"=="10" start "" pythonw pack\gui.py
-if "%OP%"=="11" exit /b 0
+if "%OP%"=="10" python pack\wizard.py
+if "%OP%"=="11" start "" pythonw pack\gui.py
+if "%OP%"=="12" exit /b 0
 echo.
 pause
 goto menu
