@@ -79,7 +79,7 @@ footer{padding:4px 14px;font-size:11px;color:var(--dim);border-top:1px solid var
   <div id="path">sin archivo</div>
   <textarea id="editor" spellcheck="false" placeholder="Abrí un archivo del proyecto a la izquierda..."></textarea>
   <div id="bar">
-    <button onclick="save()" class="pri">💾 Guardar</button>
+    <button onclick="save()" class="pri">Guardar</button>
     <button onclick="run()">▶ Ejecutar</button>
     <button onclick="ai('explica')">Explicar</button>
     <button onclick="ai('refactor')">Refactor</button>
@@ -105,7 +105,7 @@ async function tree(p=""){
   const el=document.getElementById("tree");el.innerHTML="";
   for(const it of t.items){
     const d=document.createElement("div");
-    d.textContent=(it.dir?"📁 ":"📄 ")+it.name;
+    d.textContent=(it.dir?"":"")+it.name;
     if(it.dir)d.className="dir";else d.dataset.p=it.path;
     d.onclick=()=>it.dir?tree(it.path):openf(it.path);
     el.appendChild(d);
@@ -145,7 +145,7 @@ async function ai(mode){
   const r=await jpost("/api/ai",{mode,q,code,path:cur});
   const dt=(performance.now()-t0)/1000;
   add("bot",r.text||("error: "+(r.err||"?")));
-  document.getElementById("stat").textContent=r.text?`⚡ ${r.tps||"?"} tok/s (${r.dt||dt.toFixed(1)}s)`:"";
+  document.getElementById("stat").textContent=r.text?`${r.tps||"?"} tok/s (${r.dt||dt.toFixed(1)}s)`:"";
 }
 tree();
 document.getElementById("hdrmodel").textContent=document.title;
