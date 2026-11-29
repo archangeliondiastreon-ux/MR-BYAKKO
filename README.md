@@ -255,6 +255,31 @@ llm.cmd ask mixtral mistral-7b -p "compara estas dos soluciones"
 Modelo registrado en Ollama (capa 2): `mistral-119b` (UD-IQ1_M del MoE 119B),
 creado con Modelfile importando el mismo GGUF del stack.
 
+## BYAKKO BOT — la IA propia en C# (motor Kobold, alta seguridad)
+
+`bot-cs/ByakkoBot.cs` es un bot de chat en C# puro, sin Python y sin
+ninguna dependencia: compila con el `csc.exe` que trae Windows de fábrica.
+
+```cmd
+bot-cs\bot.cmd        \# compila (una vez) y arranca
+```
+
+Requiere KoboldCpp corriendo (opción 9 del PORTABLE, puerto 5001).
+
+Seguridad de nivel bot-creator:
+
+- **Solo loopback**: si la URL no es 127.0.0.1/localhost, el bot no arranca.
+  Tus chats jamás salen de la máquina.
+- **Memoria cifrada con DPAPI**: la conversación persiste en
+  `bot-cs/secure/memoria.dat` cifrada para tu usuario de Windows.
+- **PIN de acceso**: primera vez lo definís, queda cifrado; tres fallas y
+  cierra.
+- Sin telemetría, sin nube, sin fallback a internet.
+- Comandos: `/reset` (limpia contexto), `/forget` (borra memoria cifrada),
+  `/exit`. Contador de tok/s por respuesta.
+- La persona del bot se edita en `bot-cs/persona.txt` — ahí vive el alma
+  del bot (estilo creador de redes, configurable a gusto).
+
 ## Chat Premium Deluxe (HUD en Chrome)
 
 `bin/chatui.py` monta un chat premium en Chrome con HUD estilo videojuego:
