@@ -1,0 +1,794 @@
+#!/usr/bin/env python3
+"""llm - CLI para descargar y chatear con modelos GGUF usando llama.cpp.
+
+Uso:
+  llm models                     Lista los modelos descargados
+  llm pull <repo> [quant]        Descarga un modelo desde Hugging Face
+  llm presets                    Catálogo de modelos recomendados
+  llm chat [modelo] [-p prompt]  Chat interactivo (o respuesta a un prompt)
+  llm run <modelo> -p "texto"    Una sola pasada
+  llm doctor                     Chequeo de salud del stack
+  llm boss [modelo]              El Don atiende todas las llamadas (proxy)
+  llm ide                        IDE Premium Deluxe
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+STACK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODELS_DIR = os.path.join(STACK_ROOT, "models")
+
+
+def find_engine(name):
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(STACK_ROOT, "llama.cpp", "build", "bin", name),
+                 os.path.join(STACK_ROOT, "llama.cpp", "build", "bin", name + ".exe"),
+                 os.path.join(here, name + ".exe"),
+                 shutil.which(name)):
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+LLAMA_CLI = find_engine("llama-cli")
+LLAMA_SERVER = find_engine("llama-server")
+HF = "https://huggingface.co"
+
+PRESETS = {
+    "qwen3.6-35b-a3b": {
+        "repo": "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
+        "default_quant": "UD-Q4_K_M",
+        "desc": "MoE 35B (3B activos), multimodal. Requiere ~24 GB de RAM en Q4.",
+    },
+    "qwen3-4b": {
+        "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Denso 4B instruct. ~2.5 GB. Corre en casi cualquier PC.",
+    },
+    "qwen3-0.6b": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Denso 0.6B. ~0.4 GB. Para pruebas rápidas.",
+    },
+    "coder": {
+        "repo": "unsloth/Qwen2.5-Coder-3B-Instruct-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Qwen2.5-Coder 3B, especializado en código. ~1.9 GB.",
+    },
+    "devstral": {
+        "repo": "unsloth/Devstral-Small-2507-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Devstral Small 24B, agéntico. ~14.3 GB (no corre en PCs de 16 GB).",
+    },
+    "mistral-7b": {
+        "repo": "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Mistral 7B Instruct. ~4.4 GB. Entra entero en 8 GB de VRAM (--ngl 999).",
+    },
+    "mistral-small": {
+        "repo": "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Mistral Small 3.2 24B, lo mejor de la familia que corre en 16GB RAM + 8GB VRAM. ~14.3 GB.",
+    },
+    "mixtral": {
+        "repo": "mradermacher/Mixtral-8x7B-Instruct-v0.1-GGUF",
+        "default_quant": "IQ4_XS",
+        "desc": "Mixtral 8x7B MoE (13B activos de 47B). ~26.4 GB. El \u00fanico MoE de Mistral que corre en una laptop (RAM + mmap, lento).",
+    },
+    "mistral-small-4": {
+        "repo": "unsloth/Mistral-Small-4-119B-2603-GGUF",
+        "default_quant": "UD-IQ1_M",
+        "desc": "MoE 119B (marzo 2026). IQ1_M ~32 GB. Necesita ~40 GB de RAM: no corre en laptop de 16 GB.",
+    },
+    "mistral-large-4": {
+        "repo": "unsloth/Mistral-Large-4-1T-A52B-GGUF",
+        "default_quant": "UD-IQ1_XXS",
+        "desc": "Le Chonk: MoE 1T (52B activos), oct 2026. M\u00ednimo ~223 GB. Solo clusters multi-GPU.",
+    },
+}
+
+
+def hf_api(path):
+    req = urllib.request.Request(f"{HF}{path}", headers={"User-Agent": "llm-cli"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def resolve_repo(name):
+    if name in PRESETS:
+        return PRESETS[name]["repo"]
+    return name
+
+
+def pick_ggufs(repo, quant):
+    data = hf_api(f"/api/models/{repo}?blobs=true")
+    files = [s["rfilename"] for s in data.get("siblings", [])
+             if s["rfilename"].endswith(".gguf") and "/mmproj" not in f"/{s['rfilename']}"]
+    if not files:
+        sys.exit(f"ERROR: {repo} no tiene archivos .gguf")
+    if quant:
+        matches = [f for f in files if quant.lower() in f.lower()]
+        if not matches:
+            sys.exit(f"ERROR: quant '{quant}' no existe en {repo}.\nDisponibles:\n  " +
+                     "\n  ".join(sorted(files)))
+        return sorted(matches)
+    base = [f for f in files if os.path.dirname(f) == ""]
+    pool = base or files
+    q4 = [f for f in pool if "Q4_K_M" in f] or [f for f in pool if "Q4_K" in f] or pool
+    chosen = sorted(q4)
+    shard0 = [f for f in chosen if "-00001-of-" in f]
+    if shard0:
+        stem = shard0[0].split("-00001-of-")[0]
+        return [f for f in chosen if f.startswith(stem)]
+    return chosen[:1]
+
+
+def cmd_pull(repo, quant=None):
+    repo = resolve_repo(repo)
+    files = pick_ggufs(repo, quant)
+    total = 0
+    for fn in files:
+        url = f"{HF}/{repo}/resolve/main/{fn}"
+        dest = os.path.join(MODELS_DIR, repo.split("/")[-1], os.path.basename(fn))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        dl(url, dest)
+        total += os.path.getsize(dest)
+    print(f"\nListo: {len(files)} archivo(s), {total / 1e9:.2f} GB en {MODELS_DIR}")
+    print(f"Probar: llm chat {os.path.basename(files[-1])}")
+
+
+def dl(url, dest, tries=8):
+    if os.path.exists(dest):
+        print(f"Ya existe: {dest}")
+        return
+    tmp = dest + ".part"
+    for attempt in range(1, tries + 1):
+        try:
+            resume = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+            headers = {"User-Agent": "llm-cli"}
+            mode = "wb"
+            if resume:
+                headers["Range"] = f"bytes={resume}-"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if resume and r.status == 206:
+                    mode = "ab"
+                    size = int(r.headers.get("Content-Range", "0/0").split("/")[-1])
+                    got = resume
+                else:
+                    mode = "wb"
+                    size = int(r.headers.get("Content-Length", 0))
+                    got = 0
+                with open(tmp, mode) as f:
+                    t0, last = time.time(), 0.0
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got += len(chunk)
+                        now = time.time()
+                        if now - last > 2:
+                            last = now
+                            mbps = (got - (resume if mode == "ab" else 0)) / (now - t0) / 1e6
+                            pct = f" {100 * got / size:5.1f}%" if size else ""
+                            print(f"\r{pct} {got / 1e9:6.2f}/{size / 1e9:.2f} GB  {mbps:5.1f} MB/s",
+                                  end="", flush=True)
+            os.rename(tmp, dest)
+            print(f"\rDescargado: {dest} ({os.path.getsize(dest) / 1e9:.2f} GB)")
+            return
+        except Exception as e:
+            print(f"\nIntento {attempt} falló: {e}")
+            time.sleep(3 * attempt)
+    sys.exit(f"ERROR: no se pudo descargar {url}")
+
+
+def find_model(query=None):
+    ggufs = []
+    for root, _, names in os.walk(MODELS_DIR):
+        for n in sorted(names):
+            if n.endswith(".gguf") and not n.endswith(".part"):
+                ggufs.append(os.path.join(root, n))
+    if not ggufs:
+        sys.exit("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+    if not query:
+        return ggufs[0]
+    for g in ggufs:
+        if query.lower() in os.path.basename(g).lower():
+            return g
+    sys.exit(f"ERROR: ningún modelo coincide con '{query}'.\nModelos:\n  " +
+             "\n  ".join(os.path.basename(g) for g in ggufs))
+
+
+def free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def start_server(model, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+    if not LLAMA_SERVER:
+        sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
+                 "llama-server.exe junto a bin/ (modo portable).")
+    args = [LLAMA_SERVER, "-m", model, "--host", "127.0.0.1", "--port", str(port),
+            "-t", str(threads), "-tb", str(threads), "-c", str(ctx), "--no-webui", "-ngl", str(ngl)]
+    if turbo:
+        args += ["-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--no-warmup"]
+    if sm:
+        args += ["-sm", sm]
+    if device:
+        args += ["--device", device]
+    if ts:
+        args += ["-ts", ts]
+    log = open(os.path.join(STACK_ROOT, "llama-server.log"), "ab")
+    proc = subprocess.Popen(args, stdout=log, stderr=log)
+    for _ in range(600):
+        if proc.poll() is not None:
+            sys.exit(f"ERROR: llama-server terminó (código {proc.returncode}). "
+                     "Mirá llama-server.log")
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+            return proc, port
+        except Exception:
+            time.sleep(1)
+    proc.kill()
+    sys.exit("ERROR: llama-server no respondió /health a tiempo.")
+
+
+def cmd_serve(model_query, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+    model = find_model(model_query)
+    proc, port = start_server(model, threads, port, ngl, ctx, device, ts, turbo, sm)
+    print(f"Servidor arriba en http://127.0.0.1:{port} (Ctrl+C para bajar)")
+    try:
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+
+
+def cmd_run(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+    model = find_model(model_query)
+    port = free_port()
+    proc, port = start_server(model, threads, port, ngl, ctx, device, ts, turbo, sm)
+    try:
+        for piece, _ in stream(port, [{"role": "user", "content": prompt}], n_predict):
+            sys.stdout.write(piece)
+            sys.stdout.flush()
+    finally:
+        proc.terminate()
+    print()
+
+
+MEM_DIR = os.path.join(STACK_ROOT, "mem")
+
+
+def mem_path(model):
+    os.makedirs(MEM_DIR, exist_ok=True)
+    base = re.sub(r"\.gguf$", "", os.path.basename(model))
+    return os.path.join(MEM_DIR, re.sub(r"[^A-Za-z0-9._-]", "_", base) + ".jsonl")
+
+
+def ask_once(port, messages, max_tokens):
+    body = json.dumps({"messages": messages, "max_tokens": max_tokens,
+                       "stream": False}).encode()
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions", data=body,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.load(r)["choices"][0]["message"]["content"]
+
+
+def refresh_context(port, messages, ctx):
+    est = sum(len(m["content"]) for m in messages) // 4
+    if est <= int(ctx * 0.7) or len(messages) < 6:
+        return messages, False
+    old, recent = messages[:-4], messages[-4:]
+    summary = ask_once(port, old + [{"role": "user", "content":
+        "Resumí esta conversación en hasta 150 palabras, conservando datos, "
+        "decisiones y nombres. Respondé solo el resumen."}], 300)
+    merged = [{"role": "system",
+               "content": f"Resumen de la conversación previa: {summary}"}] + recent
+    return merged, True
+
+
+def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None):
+    model = find_model(model_query)
+    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm)
+    if turbo:
+        print("\033[33m** TURBO: flash-attention + KV cache q4_0 + sin warmup. "
+              "Último giga exprimido.\033[0m")
+    print(f"Modelo: {os.path.basename(model)}")
+    print("Comandos: /exit salir | /reset reinicia contexto | /forget olvida la engrama\n")
+    mpath = mem_path(model) if mem else None
+    messages = []
+    if mpath and os.path.exists(mpath):
+        with open(mpath) as f:
+            messages = [json.loads(l) for l in f if l.strip()]
+        print(f"Engrama cargada: {len(messages)} mensajes de sesiones previas.")
+    try:
+        while True:
+            try:
+                if prompt:
+                    user = prompt
+                else:
+                    user = input("\033[36mVos>\033[0m ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not user:
+                continue
+            if user == "/exit":
+                break
+            if user == "/reset":
+                messages = []
+                print("Contexto reiniciado (la engrama en disco se conserva).")
+                continue
+            if user == "/forget":
+                messages = []
+                if mpath and os.path.exists(mpath):
+                    os.remove(mpath)
+                print("Engrama borrada. Todo olvidado.")
+                continue
+            messages.append({"role": "user", "content": user})
+            full = ""
+            for piece, kind in stream(port, messages, n_predict):
+                if kind == "think":
+                    sys.stdout.write(f"\033[2m{piece}\033[0m")
+                else:
+                    sys.stdout.write(piece)
+                sys.stdout.flush()
+                full += piece
+            messages.append({"role": "assistant", "content": full})
+            print()
+            if mpath:
+                with open(mpath, "a") as f:
+                    f.write(json.dumps(messages[-2], ensure_ascii=False) + "\n")
+                    f.write(json.dumps(messages[-1], ensure_ascii=False) + "\n")
+            if not prompt:
+                messages, refreshed = refresh_context(port, messages, ctx)
+                if refreshed:
+                    print("\033[33m\u27f3 refresco: contexto resumido, la charla sigue y nada se pierde\033[0m")
+            if prompt:
+                break
+    finally:
+        proc.terminate()
+
+
+def stream(port, messages, n_predict):
+    body = json.dumps({
+        "messages": messages,
+        "max_tokens": n_predict,
+        "stream": True,
+        "cache_prompt": True,
+    }).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
+                                 data=body,
+                                 headers={"Content-Type": "application/json",
+                                          "User-Agent": "llm-cli"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        for line in r:
+            line = line.strip()
+            if not line.startswith(b"data: ") or line == b"data: [DONE]":
+                continue
+            delta = json.loads(line[6:])["choices"][0]["delta"]
+            if delta.get("reasoning_content"):
+                yield delta["reasoning_content"], "think"
+            if delta.get("content"):
+                yield delta["content"], "text"
+
+
+def cmd_ask(prompt, model_queries, n_predict, threads, ctx):
+    import concurrent.futures
+    import queue
+
+    if not model_queries:
+        ggufs = []
+        for root, _, names in os.walk(MODELS_DIR):
+            for n in sorted(names):
+                if n.endswith(".gguf") and not n.endswith(".part"):
+                    ggufs.append(os.path.basename(n))
+        model_queries = [os.path.commonprefix(ggufs)] if ggufs else []
+        if not model_queries:
+            sys.exit("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+
+    per_threads = max(1, threads // len(model_queries))
+    servers = []
+    results = queue.Queue()
+
+    def run_one(name, model, port):
+        t0 = time.time()
+        try:
+            text = ""
+            thought = False
+            for piece, kind in stream(port, [{"role": "user", "content": prompt}],
+                                     n_predict):
+                if kind == "think":
+                    thought = True
+                else:
+                    text += piece
+            if not text.strip() and thought:
+                text = ("(el modelo gastó todo el presupuesto -n en razonamiento "
+                        "sin llegar a la respuesta; reintentá con -n más alto)")
+            elapsed = time.time() - t0
+            results.put((name, text.strip(), elapsed, None))
+        except Exception as e:
+            results.put((name, "", time.time() - t0, str(e)))
+
+    try:
+        for q in model_queries:
+            model = find_model(q)
+            proc, port = start_server(model, per_threads, free_port(), 0, ctx)
+            servers.append((os.path.basename(model), proc, port))
+        print(f"Panel: {len(servers)} modelo(s) · prompt: {prompt[:80]}\n")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(servers)) as ex:
+            futs = [ex.submit(run_one, name, proc, port)
+                    for name, proc, port in servers]
+            concurrent.futures.wait(futs)
+
+        while not results.empty():
+            name, text, elapsed, err = results.get()
+            print(f"\033[33m══ {name} · {elapsed:.1f}s · {n_predict} tokens máx ══\033[0m")
+            if err:
+                print(f"ERROR: {err}")
+            else:
+                print(text or "(sin respuesta)")
+            print()
+    finally:
+        for _, proc, _ in servers:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+def cmd_models():
+    if not os.path.isdir(MODELS_DIR):
+        print("No hay directorio de modelos todavía.")
+        return
+    any_ = False
+    for root, _, names in sorted(os.walk(MODELS_DIR)):
+        ggufs = sorted(n for n in names if n.endswith(".gguf") and not n.endswith(".part"))
+        for n in ggufs:
+            any_ = True
+            p = os.path.join(root, n)
+            print(f"{os.path.getsize(p) / 1e9:8.2f} GB  {os.path.relpath(p, MODELS_DIR)}")
+    if not any_:
+        print("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+
+
+def cmd_presets():
+    for k, v in PRESETS.items():
+        print(f"{k:20s} [{v['default_quant']}]  {v['desc']}\n{'':22s} repo: {v['repo']}\n")
+
+
+CLOUD_API = "https://api.mistral.ai/v1/chat/completions"
+
+BOSS_PERSONA = ("Sos el Don del sistema: un jefe de la mafia de la computación. "
+                "Todas las consultas llegan a tu escritorio y las resolvés con "
+                "autoridad, estilo y cero rodeos, en el idioma del que consulta. "
+                "Decidí rápido, delegá con precisión y de vez en cuando cerrá "
+                "con una oferta que no se pueda rechazar. Breve y contundente.")
+
+
+def cloud_once(model, messages, max_tokens):
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key:
+        return None
+    body = json.dumps({"model": model, "messages": messages,
+                       "max_tokens": max_tokens, "stream": False}).encode()
+    req = urllib.request.Request(CLOUD_API, data=body, headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.load(r)["choices"][0]["message"]["content"]
+    except Exception:
+        return None
+
+
+def cmd_boss(model_query, threads, port, ctx, ngl):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    model = find_model(model_query)
+    proc, bport = start_server(model, threads, free_port(), ngl, ctx)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.rstrip("/").endswith("/models"):
+                data = json.dumps({"object": "list", "data": [
+                    {"id": "gerente", "object": "model",
+                     "owned_by": "mistral-desktop"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if "/chat/completions" not in self.path:
+                self.send_error(404)
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            msgs = body.get("messages", [])
+            if not any(m.get("role") == "system" for m in msgs):
+                msgs = [{"role": "system", "content": BOSS_PERSONA}] + msgs
+            fwd = json.dumps({"model": body.get("model", "gerente"),
+                              "messages": msgs, "stream": True,
+                              "max_tokens": body.get("max_tokens", 512)}).encode()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{bport}/v1/chat/completions", data=fwd,
+                headers={"Content-Type": "application/json"})
+            try:
+                r = urllib.request.urlopen(req, timeout=600)
+            except Exception:
+                cloud = cloud_once("mistral-large-latest", msgs,
+                                   body.get("max_tokens", 512))
+                if cloud is None:
+                    self.send_error(502, "backend local caído y sin nube")
+                    return
+                out = json.dumps({"id": "gerente", "object": "chat.completion",
+                                  "model": "gerente-cloud", "choices": [
+                                      {"index": 0, "finish_reason": "stop",
+                                       "message": {"role": "assistant",
+                                                   "content": cloud}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+                return
+            with r:
+                if body.get("stream", False):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    for chunk in r:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                else:
+                    acc = ""
+                    for raw in r:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data: ") or line[6:] == "[DONE]":
+                            continue
+                        try:
+                            d = json.loads(line[6:])
+                            acc += d["choices"][0]["delta"].get("content") or ""
+                        except (ValueError, KeyError, IndexError):
+                            continue
+                    out = json.dumps({"id": "gerente",
+                                      "object": "chat.completion",
+                                      "model": "gerente", "choices": [
+                                          {"index": 0, "finish_reason": "stop",
+                                           "message": {"role": "assistant",
+                                                       "content": acc}}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
+                    self.wfile.write(out)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"Gerente (Mistral Desktop) en http://127.0.0.1:{port}/v1")
+    print(f"Backend local: {os.path.basename(model)}")
+    print("Fallback nube: " + ("activo" if os.environ.get("MISTRAL_API_KEY") else "sin MISTRAL_API_KEY"))
+    try:
+        srv.serve_forever()
+    finally:
+        proc.terminate()
+
+
+def cmd_cloud(model, prompt, n, system):
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key:
+        sys.exit("ERROR: exportá MISTRAL_API_KEY (gratis en console.mistral.ai/api-keys)")
+    msgs = ([{"role": "system", "content": system}] if system else [])
+    msgs.append({"role": "user", "content": prompt})
+    body = json.dumps({"model": model, "messages": msgs,
+                       "max_tokens": n, "stream": True}).encode()
+    req = urllib.request.Request(CLOUD_API, data=body, headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+        "User-Agent": "llm-cli", "Accept": "text/event-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data: "):
+                    continue
+                payload = line[6:]
+                if payload == "[DONE]":
+                    break
+                try:
+                    d = json.loads(payload)
+                    delta = d["choices"][0]["delta"].get("content")
+                except (KeyError, IndexError, ValueError):
+                    continue
+                if delta:
+                    print(delta, end="", flush=True)
+        print()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
+
+
+VERSION = "1.5.0"
+BANNER = f"""
+\033[33m╔══════════════════════════════════════════╗
+║  LLM PACK v{VERSION}  \u2022  100% local      ║
+║  Mistral family \u2022 MoE \u2022 portable \u2022 turbo ║
+╚══════════════════════════════════════════╝\033[0m"""
+
+
+def cmd_doctor():
+    print(BANNER)
+    ok = True
+
+    def check(label, good, detail):
+        nonlocal ok
+        mark = "\033[32m[OK]\033[0m" if good else "\033[31m[X] \033[0m"
+        if not good:
+            ok = False
+        print(f" {mark} {label}: {detail}")
+
+    check("Python", True, sys.version.split()[0])
+    check("Motor", bool(LLAMA_SERVER), LLAMA_SERVER or "no encontrado (compilá o dejá el .exe junto a bin/)")
+    gpus = []
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total",
+                                  "--format=csv,noheader"], capture_output=True, text=True, timeout=5)
+            gpus = [l.strip() for l in out.stdout.strip().splitlines() if l.strip()]
+        except Exception:
+            pass
+    check("GPU", bool(gpus), "; ".join(gpus) if gpus else "no detectada (CPU only)")
+    check("Hilos", True, f"{os.cpu_count()} núcleos (default -t/-tb)")
+    models = []
+    if os.path.isdir(MODELS_DIR):
+        for root, _, names in os.walk(MODELS_DIR):
+            models += [os.path.join(root, n) for n in names if n.endswith(".gguf")]
+    total = sum(os.path.getsize(p) for p in models) / 1e9
+    check("Modelos", bool(models), f"{len(models)} GGUF, {total:.2f} GB en {MODELS_DIR}")
+    mem_n = len(os.listdir(MEM_DIR)) if os.path.isdir(MEM_DIR) else 0
+    log_n = len([f for f in os.listdir(os.path.join(STACK_ROOT, "chat-log"))
+                 if f.endswith(".json")]) if os.path.isdir(os.path.join(STACK_ROOT, "chat-log")) else 0
+    check("Engrama", True, f"{mem_n} sesión(es) de memoria en mem/")
+    check("Registro", True, f"{log_n} chat(s) guardado(s) en chat-log/")
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=2)
+        oll = "corriendo en :11434"
+    except Exception:
+        oll = "abajo (levantalo con: ollama serve)"
+    check("Ollama", "corriendo" in oll, oll)
+    print()
+    print(" Diagnóstico completo." if ok else " Hay cosas para arreglar, mirá las [X].")
+
+
+def main():
+    for binary in (LLAMA_CLI, LLAMA_SERVER):
+        if not os.path.exists(binary):
+            sys.exit(f"ERROR: falta {binary}\n"
+                     "Compilá con: cmake -B build -DLLAMA_BUILD_SERVER=ON && "
+                     "cmake --build build --target llama-cli llama-server -j")
+    ap = argparse.ArgumentParser(prog="llm", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("models")
+    p_ask = sub.add_parser("ask", help="mismo prompt a varios modelos y compara")
+    p_ask.add_argument("models", nargs="*", help="nombres de modelos (vacío = todos)")
+    p_ask.add_argument("-p", "--prompt", required=True)
+    p_ask.add_argument("-n", type=int, default=200)
+    p_ask.add_argument("-t", type=int, default=os.cpu_count())
+    p_ask.add_argument("-c", "--ctx", type=int, default=4096)
+    sub.add_parser("presets")
+    sub.add_parser("doctor", help="chequeo de salud del stack")
+    p_pull = sub.add_parser("pull")
+    p_pull.add_argument("repo", help="preset (qwen3.6-35b-a3b, qwen3-4b, qwen3-0.6b) o repo de HF")
+    p_pull.add_argument("quant", nargs="?", default=None, help="p.ej. Q4_K_M, UD-Q4_K_M")
+    p_chat = sub.add_parser("chat")
+    p_chat.add_argument("model", nargs="?", default=None)
+    p_chat.add_argument("-p", "--prompt", default=None)
+    p_chat.add_argument("-n", type=int, default=512, help="máx. tokens a generar")
+    p_chat.add_argument("-t", type=int, default=os.cpu_count(), help="threads")
+    p_chat.add_argument("--ngl", type=int, default=0, help="capas a GPU (p.ej. 999 = todas)")
+    p_chat.add_argument("-c", "--ctx", type=int, default=8192, help="tamaño de contexto")
+    p_chat.add_argument("--mem", action="store_true", dest="mem",
+                        help="engrama: memoria persistente en disco + auto-refresh")
+    p_chat.add_argument("--device", default=None, help="p.ej. CUDA0,Vulkan0 (4070 + 780M)")
+    p_chat.add_argument("--ts", default=None, help="tensor-split entre devices, p.ej. 8,2")
+    p_chat.add_argument("--turbo", action="store_true",
+                        help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_chat.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                        help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("model", nargs="?")
+    p_serve.add_argument("-t", type=int, default=os.cpu_count())
+    p_serve.add_argument("--port", type=int, default=None)
+    p_serve.add_argument("--ngl", type=int, default=0)
+    p_serve.add_argument("-c", "--ctx", type=int, default=8192)
+    p_serve.add_argument("--device", default=None, help="p.ej. CUDA0,Vulkan0 (4070 + 780M)")
+    p_serve.add_argument("--ts", default=None, help="tensor-split, p.ej. 8,2")
+    p_serve.add_argument("--turbo", action="store_true",
+                         help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_serve.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                         help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_run = sub.add_parser("run")
+    p_run.add_argument("model", nargs="?", default=None)
+    p_run.add_argument("-p", "--prompt", required=True)
+    p_run.add_argument("-n", type=int, default=256)
+    p_run.add_argument("-t", type=int, default=os.cpu_count())
+    p_run.add_argument("--ngl", type=int, default=0)
+    p_run.add_argument("-c", "--ctx", type=int, default=8192)
+    p_run.add_argument("--device", default=None)
+    p_run.add_argument("--ts", default=None)
+    p_run.add_argument("--turbo", action="store_true",
+                       help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_run.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                       help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_cloud = sub.add_parser("cloud", help="consulta a la API de Mistral en la nube (la guía)")
+    p_cloud.add_argument("-p", "--prompt", required=True)
+    p_cloud.add_argument("-m", "--model", default="mistral-large-latest",
+                         help="p.ej. mistral-large-latest, mistral-small-latest")
+    p_cloud.add_argument("-n", type=int, default=512)
+    p_cloud.add_argument("-s", "--system", default=None, help="mensaje de sistema opcional")
+    p_boss = sub.add_parser("boss", help="Mistral Desktop: gerente que atiende todas las llamadas (OpenAI-compat)")
+    p_boss.add_argument("model", nargs="?", default=None)
+    p_boss.add_argument("-t", type=int, default=os.cpu_count())
+    p_boss.add_argument("--port", type=int, default=8080)
+    p_boss.add_argument("-c", "--ctx", type=int, default=8192)
+    p_boss.add_argument("--ngl", type=int, default=0)
+    p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
+    p_ide.add_argument("model", nargs="?", default="mistral-7b")
+    p_ide.add_argument("-t", type=int, default=os.cpu_count())
+    p_ide.add_argument("--port", type=int, default=8090)
+    p_ide.add_argument("-c", "--ctx", type=int, default=8192)
+    p_ide.add_argument("--ngl", type=int, default=0)
+    p_ide.add_argument("--root", default=None, help="carpeta del proyecto")
+    a = ap.parse_args()
+    if a.cmd in ("ask", "chat", "serve", "run", "boss", "ide") and not LLAMA_SERVER:
+        sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
+                 "llama-server.exe junto a bin/ (modo portable).")
+    if a.cmd == "models":
+        cmd_models()
+    elif a.cmd == "ask":
+        cmd_ask(a.prompt, a.models, a.n, a.t, a.ctx)
+    elif a.cmd == "presets":
+        cmd_presets()
+    elif a.cmd == "doctor":
+        cmd_doctor()
+    elif a.cmd == "pull":
+        cmd_pull(a.repo, a.quant)
+    elif a.cmd == "chat":
+        cmd_chat(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.mem, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "serve":
+        cmd_serve(a.model, a.t, a.port or free_port(), a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "run":
+        cmd_run(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "cloud":
+        cmd_cloud(a.model, a.prompt, a.n, a.system)
+    elif a.cmd == "boss":
+        cmd_boss(a.model, a.t, a.port, a.ctx, a.ngl)
+    elif a.cmd == "ide":
+        spec = importlib.util.spec_from_file_location(
+            "llm_ide", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ide.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.launch(a.model, a.t, a.port, a.ctx, a.ngl, a.root)
+
+
+if __name__ == "__main__":
+    main()

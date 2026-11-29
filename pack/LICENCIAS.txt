@@ -1,0 +1,14 @@
+ATRIBUCIONES Y LICENCIAS (todas compatibles con uso comercial)
+
+- llama.cpp / ggml ............ MIT  (The ggml authors & contributors)
+- Mixtral-8x7B-Instruct-v0.1 .. Apache 2.0  (Mistral AI)
+- Mistral-7B-Instruct-v0.3 .... Apache 2.0  (Mistral AI)
+- Mistral-Small-4-119B-2603 ... Apache 2.0  (Mistral AI)
+- GGUF quants: mradermacher, unsloth, bartowski (reconversión de los pesos
+  Apache 2.0; verificar cada model card antes de redistribuir el GGUF mismo).
+- Qwen2.5-Coder-3B ............ Apache 2.0  (Alibaba) — verificar model card.
+- Qwen3 (0.6B/4B/35B-A3B) ..... Apache 2.0  (Alibaba)
+
+NOTA COMERCIAL: la API de Mistral (llm cloud) se cobra por token a Cuenta
+de Mistral; NO revender acceso sin acuerdo con Mistral AI. El uso local de
+pesos Apache 2.0 es libre, inclusive en productos pagos.

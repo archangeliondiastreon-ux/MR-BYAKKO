@@ -1,2 +1,342 @@
 # MR-BYAKKO
-A POWERFULL PACKAGE OF LLM 
+A POWERFULL PACKAGE OF LLM
+
+# llm-stack
+
+Qwen + llama.cpp + CLI propia. Todo corre en CPU.
+
+## Estructura
+- `llama.cpp/` — motor compilado (`build/bin/llama-cli`, `build/bin/llama-server`)
+- `models/` — GGUFs descargados
+- `bin/llm` — CLI
+
+## Uso
+
+```bash
+./bin/llm presets                 # catálogo de modelos recomendados
+./bin/llm pull qwen3-0.6b         # descarga (preset o repo de HF)
+./bin/llm models                  # lista lo descargado
+./bin/llm chat                    # chat interactivo (usa el primer modelo)
+./bin/llm chat -p "pregunta"      # respuesta única
+./bin/llm run -p "pregunta" -n 256
+./bin/llm serve --port 8080       # API OpenAI-compatible en 127.0.0.1
+```
+
+## Panel de modelos (terminal maestra)
+
+El comando `ask` manda el mismo prompt a varios modelos a la vez y compara
+las respuestas:
+
+```bash
+./bin/llm ask Qwen3-0.6B Coder -p "tu pregunta" -n 500
+./bin/llm ask                    # sin nombres = todos los descargados
+```
+
+Cada modelo corre en su propio llama-server en 127.0.0.1 y responde en
+paralelo; se imprime nombre, tiempo y respuesta de cada uno. Ojo: si un
+modelo es "thinking" (p. ej. Qwen3-0.6B) puede gastar todo el `-n` en
+razonamiento; subí `-n`.
+
+En Windows, desde CMD (requiere Python instalado):
+
+```bat
+bin\llm.cmd chat
+bin\llm.cmd ask Coder -p "pregunta"
+```
+
+En `chat`: `/reset` limpia el contexto, `/exit` sale. El razonamiento del
+modelo (thinking) se muestra atenuado; la respuesta final en color normal.
+
+## Qwen 35B MoE (Qwen3.6-35B-A3B)
+
+```bash
+./bin/llm pull qwen3.6-35b-a3b              # UD-Q4_K_M (~22.7 GB)
+./bin/llm pull qwen3.6-35b-a3b UD-IQ2_M     # más chico (~11.9 GB)
+```
+
+Requisito: RAM ≥ tamaño del archivo (no entra en este sandbox, que tiene
+6 GB; sí corre en una PC con 32 GB). Al ser MoE con 3B activos, la
+velocidad es de modelo chico una vez cargado.
+
+## GPU (8 GB de VRAM)
+
+Compilar llama.cpp con CUDA:
+
+```bash
+cd llama.cpp
+cmake -B build -DGGML_CUDA=ON -DLLAMA_BUILD_SERVER=ON
+cmake --build build --target llama-cli llama-server -j$(nproc)
+```
+
+Con 8 GB de VRAM:
+
+- **Entra entero y va rápido**: Qwen3.5-4B, Qwen2.5-Coder-7B Q4,
+  Qwen3-8B Q4, Qwen3-0.6B → `--ngl 999` (todas las capas a GPU).
+- **El 35B MoE no entra entero** (la quant más chica pesa 11.4 GB),
+  pero con offload parcial sí corre:
+
+  ```bash
+  ./bin/llm pull qwen3.6-35b-a3b UD-IQ2_M    # 11.9 GB (o UD-IQ1_M: 11.4)
+  ./bin/llm chat Qwen3.6 --ngl 40            # ajustar según VRAM libre
+  ```
+
+  Subí `--ngl` hasta llenar los ~7 GB de VRAM y dejá los expertos
+  restantes en RAM (ideal: 16 GB de RAM de sistema). Mostrá el uso con
+  `nvidia-smi` y ajustá. El flag `-c/--ctx` baja el contexto si falta
+  memoria (p. ej. `-c 4096`).
+
+En todos los comandos (`chat`, `run`, `serve`) vale `--ngl N` y `-c N`.
+Con `--ngl 0` (default) corre solo en CPU.
+
+## Compilar el motor (si se borra build/)
+
+```bash
+cd llama.cpp
+cmake -B build -DGGML_NATIVE=ON -DLLAMA_BUILD_TESTS=OFF \
+      -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON
+cmake --build build --target llama-cli llama-server -j$(nproc)
+```
+
+## Mistral MoE: qué se puede y qué no
+
+| Modelo | Total / activos | GGUF mínimo | ¿Corre en 8845HS + 4070 8GB + 16GB RAM? |
+|---|---|---|---|
+| Mistral Large 4 "Le Chonk" (oct 2026) | 1T / 52B | 223 GB (UD-IQ1_XXS) | Imposible. Solo clusters multi-GPU. |
+| Mistral Small 4 119B (mar 2026) | 119B / ~12B | 32 GB (UD-IQ1_M) | No: pide ~40 GB de RAM. |
+| Mixtral 8x7B Instruct (preset `mixtral`) | 47B / 13B | 25-28 GB (IQ4_XS / Q4_K_M) | Sí, con mmap + offload parcial. Lento pero va. |
+
+Preset instalado: `mradermacher/Mixtral-8x7B-Instruct-v0.1-GGUF` (mradermacher y
+bartowski son los quantizers líderes actuales de HF; Unsloth no publicó Mixtral
+en GGUF, solo bnb-4bit para fine-tuning). El Q4_K_M de TheBloke NO sirve: el
+llama.cpp moderno ya no lee su layout de expertos.
+
+```bash
+llm pull mixtral            # baja IQ4_XS/Q4_K_M con resume automático
+llm chat mixtral --ngl 12 -c 2048
+```
+
+## Laptop 8845HS + RTX 4070 8GB + 16GB RAM: guía
+
+- Build CUDA (no el vanilla): `cmake -B build -DGGML_CUDA=ON -DLLAMA_BUILD_SERVER=ON`.
+- Mixtral: `--ngl 10` a `14` (expertos a GPU); el resto sale de RAM vía mmap.
+  Con 16 GB de RAM dejale ~10 GB libres al modelo: cerrá Chrome.
+- Expectativa realista: 3-6 tok/s generación, 20-60 tokens en 10-30 s. El
+  8845HS no se quema: es CPU de 8 núcleos y el MoE solo mueve 13B por token.
+- Para chat/agentes livianos usá `mistral-7b` con `--ngl 999` (todo en VRAM,
+  40-60 tok/s) y dejá el Mixtral para cuando querés músculo.
+
+## Mistral en la nube (la guía)
+
+```bash
+export MISTRAL_API_KEY=...   # gratis en console.mistral.ai/api-keys
+llm cloud -p "explicame este error: ..." -m mistral-large-latest
+```
+
+Streaming incluido. Úsalo de auditor: el local propone, la nube revisa.
+
+## Agentes de código + skills
+
+- La terminal maestra (`llm ask`) acepta varios modelos locales a la vez.
+- Superpowers (obra/superpowers, MIT) se instala en Claude Code con:
+  `/plugin marketplace add obra/superpowers-marketplace` y luego
+  `/plugin install superpowers@superpowers-marketplace`. El marketplace trae
+  plugin de journaling/notas multi-sección (notas de proyecto, insights
+  técnicos, contexto de usuario).
+- Correr OpenCode + Claude Code + Cline a la vez con el MoE local: con 16 GB
+  de RAM van a pelear por memoria. Regla: 1 agente pesado + VS Code, o 2
+  agentes livianos apuntando al mismo llama-server (un solo modelo en RAM).
+
+## Doble GPU: RTX 4070 (CUDA) + Radeon 780M (Vulkan)
+
+llama.cpp puede mezclar backends en un solo proceso. Compilá con ambos:
+
+```bash
+cmake -B build -DGGML_CUDA=ON -DGGML_VULKAN=ON -DLLAMA_BUILD_SERVER=ON
+cmake --build build --target llama-server -j
+```
+
+Corrida con las dos GPUs:
+
+```bash
+llama-server -m models/.../Mixtral-8x7B-Instruct-v0.1.Q4_K_M.gguf \
+  -ngl 999 -sm layer --device CUDA0,Vulkan0 -ts 8,2 -c 4096
+```
+
+- `-ts 8,2`: reparto de capas 80/20 a favor de la 4070.
+- Ojo: la 780M no tiene VRAM propia; usa la MISMA RAM de 16 GB que el CPU.
+  Sumarla sirve para aliviar cómputo, no para ganar memoria. Si la RAM se
+  apura, es mejor `-ts 1,0` (solo 4070) y que los expertos restantes los
+  mueva el 8845HS por CPU.
+- Verificá dispositivos con `llama-server --list-devices`.
+
+## Forzar el MoE: dónde va cada experto
+
+El motor permite decidir a dedo dónde viven los pesos del MoE:
+
+```bash
+# Todos los expertos en CPU/RAM, atención y capas compartidas en la 4070:
+llama-server -m .../Mixtral-8x7B-Instruct-v0.1.Q4_K_M.gguf \
+  -ngl 999 --cpu-moe -c 4096
+
+# Sólo los expertos de las primeras N capas en CPU, el resto a VRAM:
+llama-server -m ... -ngl 999 --n-cpu-moe 20 -c 4096
+
+# Quirúrgico por patrón de tensor:
+llama-server -m ... -ngl 999 -ot ".ffn_.*_exps.=CPU" -c 4096
+```
+
+Receta para 8 GB de VRAM (4070) + 16 GB RAM con Mixtral Q4_K_M:
+`-ngl 999 --cpu-moe` deja en VRAM lo liviano (~3 GB) y los expertos los
+mueve el 8845HS. Si sobra VRAM, subir `--n-cpu-moe` en reversa (empezar
+en 32 y bajar) hasta llenar los 8 GB: cada capa que sube a GPU acelera.
+
+Probado en sandbox: `--cpu-moe` carga y genera correctamente.
+
+## Engrama (memoria persistente) + auto-refresh
+
+```bash
+llm chat mixtral --mem            # recuerda todo entre sesiones
+llm chat mistral-7b --mem -p "..." 
+```
+
+- Cada intercambio queda en `mem/<modelo>.jsonl` y se recarga solo al volver.
+- Cuando el contexto llega al ~70%, la CLI resume la charla vieja en un
+  bloque de sistema y sigue con la ventana fresca: "⟳ refresco".
+- `/reset` limpia el contexto pero conserva la engrama; `/forget` olvida todo.
+- En Ollama, para que el modelo no se descargue de RAM entre consultas:
+  `OLLAMA_KEEP_ALIVE=-1 ollama serve` (ese es el "refresh" del servidor).
+
+## KoboldCpp (capa alternativa, Windows)
+
+KoboldCpp es un fork de llama.cpp con UI propia y API OpenAI en el puerto 5001:
+
+1. Bajá `koboldcpp.exe` de https://github.com/LostRuins/koboldcpp/releases
+2. Cargá el mismo GGUF que usa este stack:
+
+```cmd
+koboldcpp.exe --gpulayers 12 --contextsize 2048 --websearch off models\Mixtral-8x7B-Instruct-v0.1-GGUF\Mixtral-8x7B-Instruct-v0.1.Q4_K_M.gguf
+```
+
+- Con 4070: `--gpulayers 12` (subí/bajá según VRAM libre).
+- UI web en http://localhost:5001 y API OpenAI en http://localhost:5001/v1
+  (Cline: provider "OpenAI Compatible", base URL esa, model "mixtral").
+- La engrama de KoboldCpp va aparte: la UI guarda chats propios.
+
+## Todo por CMD (Windows)
+
+El wrapper `bin\llm.cmd` expone la CLI completa desde cmd:
+
+```cmd
+llm.cmd presets
+llm.cmd pull mixtral
+llm.cmd chat mixtral --mem --ngl 999 --cpu-moe -c 2048
+llm.cmd cloud -p "auditame esto" -m mistral-large-latest
+llm.cmd ask mixtral mistral-7b -p "compara estas dos soluciones"
+```
+
+## Arquitectura final por capas
+
+| Capa | Servicio | Puerto | Quién lo usa |
+|---|---|---|---|
+| 1 | `llm serve` (llama-server) | libre | `llm chat`, `llm ask`, Cline (OpenAI Compatible) |
+| 2 | Ollama (`ollama serve`) | 11434 | `ollama run mistral-119b`, Cline (provider Ollama) |
+| 3 | KoboldCpp | 5001 | UI web, Cline, SillyTavern |
+| 4 | Mistral Cloud | api.mistral.ai | `llm cloud` (la guía) |
+
+Modelo registrado en Ollama (capa 2): `mistral-119b` (UD-IQ1_M del MoE 119B),
+creado con Modelfile importando el mismo GGUF del stack.
+
+## Chat Premium Deluxe (HUD en Chrome)
+
+`bin/chatui.py` monta un chat premium en Chrome con HUD estilo videojuego:
+
+```bash
+ollama serve &                      # capa 2 (o ./bin/llm serve para capa 1)
+python3 bin/chatui.py --port 8088   # abrís http://127.0.0.1:8088
+```
+
+- **Contador de tok/s en vivo** + tokens de sesión + contador de mensajes.
+- **Selector de modelo** (dropdown) que prioriza el octanaje alto: mistral,
+  mixtral, 35b, large, small aparecen primero.
+- **Registro de sesiones**: cada chat se guarda en `chat-log/*.json` y la
+  barra lateral lo lista y recarga cuando quieras.
+- Streaming SSE en vivo, y muestra el razonamiento de Qwen3 (`delta.reasoning`).
+
+Backend default: Ollama en `http://127.0.0.1:11434/v1`. Para apuntarlo al
+llama-server de capa 1: `python3 bin/chatui.py --backend http://127.0.0.1:8080/v1`.
+
+## Receta final del trío (8845HS + 780M + 4070)
+
+La combinación que exprime todo el hierro de la laptop:
+
+```bash
+./bin/llm chat mixtral --mem --ngl 999 --cpu-moe --device CUDA0,Vulkan0 -ts 8,2 -c 2048
+```
+
+- `--ngl 999 --cpu-moe`: atención y capas compartidas a la 4070 (~3GB VRAM),
+  los expertos (`.ffn_.*_exps.`) al CPU. Es la receta del MoE sin OOM.
+- `--device CUDA0,Vulkan0 -ts 8,2`: doble GPU, la 4070 con peso 8 y la 780M
+  con peso 2. OJO: la 780M **comparte la RAM del sistema**, no suma memoria,
+  pero sí suma cómputo para despachar tensor shards.
+- `-ts 8,2` + `-t 16`: los 8 núcleos / 16 hilos del 8845HS laburando los
+  expertos mientras las GPUs manejan la atención.
+- `--mem`: engrama persistente + auto-refresh al 70% del contexto.
+
+Si la 780M se pone lenta, la sacás de la rotación: `--device CUDA0 -ngl 999 --cpu-moe`.
+Y con el 119B (capa 1 únicamente, Ollama lo OOMea):
+
+## Tensor parallel (`--sm tensor`)
+
+El truco nuevo de llama.cpp para doble GPU: en vez de partir el modelo por
+**capas** (la 4070 procesa, manda el resultado, la 780M espera), parte los
+**tensores** y las dos GPUs laburan a la vez sobre el mismo paso (AllReduce).
+En benches multi-GPU da saltos de 3x-4x en generación:
+
+```bash
+./bin/llm chat mixtral --device CUDA0,Vulkan0 -ts 8,2 --sm tensor --ngl 999 -c 2048
+```
+
+Advertencias honestas (ley del offsides):
+
+- `-sm tensor` históricamente **no acepta KV cache cuantizado**: no lo
+  combines con `--turbo` (que usa `-ctk q4_0`). Elegí: velocidad de tensor
+  parallel O contexto grande con KV cuantizado.
+- Con **MoE** el split tensor a veces tiene problemas; si el modelo se queja,
+  volvé a `-sm layer` (el default de siempre).
+- Requiere **al menos 1 GPU**: sin devices el servidor corta con
+  `LLAMA_SPLIT_MODE_TENSOR needs >= 1 devices` (probado).
+- Ideal cuando el modelo entra entero en VRAM combinada. Para MoE con
+  expertos en CPU, `layer` + `--cpu-moe` sigue siendo la receta estable.
+
+## Modo portable (pseudo-portable, cero instalación)
+
+Todo el stack es autocontenido: se corre desde la carpeta, sin PATH, sin
+registro de Windows, sin instalar nada. La **base de datos es portable**:
+modelos (`models/`), engrama (`mem/`), registro de chats (`chat-log/`) y
+logs viven adentro de la carpeta y viajan con ella — la copiás a otro disco
+o pendrive y sigue igual.
+
+```cmd
+PORTABLE.cmd        \# menú: chat, turbo, servidor, boss, IDE, chat web
+bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
+```
+
+Sin compilar: bajá `llama-server.exe` (paquete CUDA) de las releases de
+llama.cpp y dejalo junto a `bin\` — la CLI lo encuentra sola (build local,
+luego `bin\`, luego PATH).
+
+## Turbo (exprimir el último giga)
+
+```bash
+./bin/llm chat mixtral --turbo --mem --ngl 999 --cpu-moe -c 2048
+```
+
+`--turbo` activa en el servidor: `-fa on` (flash-attention), `-ctk q4_0 -ctv
+q4_0` (KV cache cuantizado: ~50% menos RAM/VRAM de contexto, perdida mínima)
+y `--no-warmup` (arranca al toque). Sumado a `-t/-tb` con todos los hilos
+(default) y los expertos en CPU con `--cpu-moe`, no queda un giga ocioso.
+Disponible en `chat`, `serve` y `run`.
+
+```bash
+./bin/llm serve mistral-small-4 --ngl 999 --cpu-moe -c 2048 -fa on -ctk q4_0 -ctv q4_0
+```

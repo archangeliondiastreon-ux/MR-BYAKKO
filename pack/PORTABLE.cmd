@@ -1,0 +1,36 @@
+@echo off
+title LLMPack - MODO PORTABLE
+cd /d "%~dp0"
+:menu
+cls
+echo ==================================================
+echo   LLM PACK - MODO PORTABLE (no instala NADA)
+echo   Todo vive en esta carpeta: modelos\, engrama
+echo   (mem\), registro de chats (chat-log\) y logs.
+echo   La base de datos viaja con la carpeta.
+echo ==================================================
+echo   1) Chat con memoria (engrama + auto-refresh)
+echo   2) Chat TURBO (fa + KV q4_0, ultimo giga)
+echo   3) Servidor OpenAI-compat (Cline/Kobold)
+echo   4) Boss (el Don atiende todas las llamadas)
+echo   5) IDE Premium Deluxe
+echo   6) Chat web Premium Deluxe (Chrome, 8088)
+echo   7) Modelos descargados
+echo   8) Doctor (chequeo de salud del stack)
+echo   9) GUI compacta (ventanita con botones)
+echo   10) Salir
+echo.
+set /p OP="Elegi> "
+if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
+if "%OP%"=="2" bin\llm.cmd chat --mem --turbo --ngl 999 --cpu-moe -c 2048
+if "%OP%"=="3" bin\llm.cmd serve --port 8080 --ngl 999 --cpu-moe -c 2048
+if "%OP%"=="4" bin\llm.cmd boss --port 8080
+if "%OP%"=="5" bin\llm.cmd ide
+if "%OP%"=="6" python bin\chatui.py --port 8088
+if "%OP%"=="7" bin\llm.cmd models
+if "%OP%"=="8" bin\llm.cmd doctor
+if "%OP%"=="9" start "" pythonw pack\gui.py
+if "%OP%"=="10" exit /b 0
+echo.
+pause
+goto menu
