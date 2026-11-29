@@ -21,7 +21,8 @@ echo   9) KoboldCpp (motor listo para usar, auto-descarga)
 echo   10) WITCHER: instalacion guiada paso a paso
 echo   11) BYAKKO BOT en C# (Kobold, alta seguridad)
 echo   12) GUI compacta (ventanita con botones)
-echo   13) Salir
+echo   13) Modelo HF: subir BYAKKO-GAME a Hugging Face
+echo   14) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -36,7 +37,8 @@ if "%OP%"=="9" pack\kobold.cmd
 if "%OP%"=="10" python pack\wizard.py
 if "%OP%"=="11" pushd bot-cs & call bot.cmd & popd
 if "%OP%"=="12" start "" pythonw pack\gui.py
-if "%OP%"=="13" exit /b 0
+if "%OP%"=="13" python hf-model\subir.py
+if "%OP%"=="14" exit /b 0
 echo.
 pause
 goto menu

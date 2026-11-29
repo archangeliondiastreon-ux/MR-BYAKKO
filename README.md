@@ -379,3 +379,30 @@ Disponible en `chat`, `serve` y `run`.
 ```bash
 ./bin/llm serve mistral-small-4 --ngl 999 --cpu-moe -c 2048 -fa on -ctk q4_0 -ctv q4_0
 ```
+
+## BYAKKO-GAME: tu modelo en Hugging Face
+
+Tu repo HF con un MoE gamificado que no gasta RAM. La carne es un MoE real
+(30B-A3B, 3B de parametros activos por token) con quant UD imatrix; la piel
+es la persona videojuego. Un modelo denso de 7B gasta mas RAM activa que
+este MoE de 35B: los expertores dormidos viven en disco y solo entran a RAM
+las paginas que el turno pide (mmap).
+
+Todo en `hf-model/`:
+
+- `README.md` - model card gamificada lista para HF
+- `byakko-game.persona.md` - system prompt RPG (pegalo en chat, Kobold o el BOT)
+- `receta-anti-ram.md` - la fisica anti-RAM explicada sin humo
+- `subir.py` - subida con resume (token via `hf auth login`, jamas en chat)
+- `LEEME.txt` - pasos en 10 minutos
+
+```bash
+pip install -U "huggingface_hub[cli]"
+hf auth login
+python hf-model/subir.py TU-USUARIO/byakko-game
+python hf-model/subir.py TU-USUARIO/byakko-game --gguf models/BYAKKO-GAME-Q4_K_M.gguf
+```
+
+HF gratis aguanta 100 GB en repos privados y hasta 500 GB por archivo: tu
+GGUF de ~22.7 GB entra holgado. Tambien disponible en el menu PORTABLE
+(opcion 13) y en la GUI compacta (boton "Modelo HF").

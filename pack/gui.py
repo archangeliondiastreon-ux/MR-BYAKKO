@@ -29,6 +29,11 @@ def run_wizard():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_hf_upload():
+    subprocess.Popen(["python", os.path.join(ROOT, "hf-model", "subir.py")],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def main():
     win = tk.Tk()
     win.title("LLMPack - Portable Premium")
@@ -49,6 +54,7 @@ def main():
         ("KoboldCpp (motor listo para usar)", lambda: run_kobold()),
         ("WITCHER: instalacion guiada", lambda: run_wizard()),
         ("Modelos descargados", lambda: run(["models"])),
+        ("Modelo HF: subir BYAKKO-GAME a Hugging Face", lambda: run_hf_upload()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
