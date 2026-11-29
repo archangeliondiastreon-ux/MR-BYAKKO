@@ -431,3 +431,26 @@ delicados (`del /s`, `rm -rf`, `git push`, `pip install`) piden permiso
 salvo en modo auto. Auto-refresh de contexto: si se llena, resume y sigue.
 
 En el menu PORTABLE (opcion 14) y en la GUI compacta (boton OBRERO).
+
+## El musculo: gestor de motores nativos (C#)
+
+`motores-cs/` trae un gestor en C# puro (Motores.cs, cero dependencias,
+compila con el csc.exe de fabrica) que inventaria y baja el musculo C++
+del stack, con reanudacion si se corta la red:
+
+```
+motores-cs\motores.cmd          estado de llama.cpp, KoboldCpp, llamafile y Ollama
+motores-cs\motores.cmd pull kobold     baja KoboldCpp (660 MB, resume)
+motores-cs\motores.cmd pull llamafile  baja llamafile (200 MB, un solo exe)
+motores-cs\motores.cmd run kobold      lanza KoboldCpp en el puerto 5001
+```
+
+Tambien existe en la CLI: `llm motores` (inventario) y `llm motores pull
+kobold|llamafile` (descarga).
+
+## La fabrica: CI en GitHub Actions
+
+`.github/workflows/compilar.yml` compila ByakkoBot.cs y Motores.cs en un
+Windows real de GitHub en cada push. Si algo rompe la compilacion, el PR
+lo marca antes de que llegue a tu laptop. Los exe quedan como artefactos
+descargables en la corrida (apartado Artifacts del workflow).

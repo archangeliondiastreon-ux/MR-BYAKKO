@@ -779,6 +779,59 @@ def cmd_obrero(model_query, mission, steps, ctx, threads, ngl=0,
     return 0
 
 
+KOBOLD_EXE = os.path.join(STACK_ROOT, "pack", "koboldcpp.exe")
+KOBOLD_URL = "https://github.com/LostRuins/koboldcpp/releases/download/v1.125.1/koboldcpp.exe"
+LLAMAFILE_EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "llamafile.exe")
+LLAMAFILE_URL = "https://github.com/Mozilla-Ocho/llamafile/releases/download/0.9.3/llamafile-0.9.3"
+
+
+def cmd_motores(action=None, nombre=None):
+    print(BANNER)
+    filas = []
+    filas.append(("llama.cpp (C++)", bool(LLAMA_SERVER),
+                  LLAMA_SERVER or "no encontrado: pack\\wizard.py lo baja precompilado"))
+    filas.append(("KoboldCpp (C++)", os.path.exists(KOBOLD_EXE),
+                  f"{os.path.getsize(KOBOLD_EXE) / 1e6:.0f} MB" if os.path.exists(KOBOLD_EXE)
+                  else "no descargado: llm motores pull kobold"))
+    lf = LLAMAFILE_EXE if os.path.exists(LLAMAFILE_EXE) else shutil.which("llamafile")
+    filas.append(("llamafile (C++), un solo archivo", bool(lf),
+                  lf or "no descargado: llm motores pull llamafile"))
+    oll = shutil.which("ollama")
+    vivo = False
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=2)
+        vivo = True
+    except Exception:
+        pass
+    filas.append(("Ollama (Go, con llama.cpp adentro)", bool(oll) and vivo,
+                  "corriendo en :11434" if vivo else (oll or "no instalado")))
+
+    completo = True
+    for nombre_m, bien, detalle in filas:
+        mark = "\033[32m[OK]\033[0m" if bien else "\033[33m[--]\033[0m"
+        if not bien:
+            completo = False
+        print(f" {mark} {nombre_m}: {detalle}")
+    print()
+    if action == "pull":
+        if nombre == "kobold":
+            dl(KOBOLD_URL, KOBOLD_EXE)
+            print(f"Probar: pack\\kobold.cmd  (UI y API en el puerto 5001)")
+        elif nombre == "llamafile":
+            dl(LLAMAFILE_URL, LLAMAFILE_EXE)
+            print(f"Uso: {LLAMAFILE_EXE} models\\tu-modelo.gguf")
+            print("(llamafile corre el modelo sin instalar nada: motor y servidor en un solo exe)")
+        else:
+            sys.exit("motor desconocido: opciones kobold o llamafile")
+        return
+    print(" Bajar musculo:  llm motores pull kobold   (660 MB, UI Kobold + API)")
+    print("                 llm motores pull llamafile (200 MB, un solo exe)")
+    print(" llama.cpp: pack\\wizard.py lo baja precompilado (vulkan/cuda/cpu)")
+    print(" Ollama: instalador oficial desde ollama.com si lo queres aparte")
+    print()
+    print(" Musculo al dia." if completo else " Falta musculo: usa los pull de arriba.")
+
+
 def cmd_cloud(model, prompt, n, system):
     key = os.environ.get("MISTRAL_API_KEY")
     if not key:
@@ -811,7 +864,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -949,6 +1002,9 @@ def main():
     p_obrero.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"])
     p_obrero.add_argument("--auto", action="store_true",
                           help="auto total: no pregunta nada (los comandos destructivos siguen bloqueados)")
+    p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
+    p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
+    p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
     p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
     p_ide.add_argument("model", nargs="?", default="mistral-7b")
     p_ide.add_argument("-t", type=int, default=os.cpu_count())
@@ -979,6 +1035,8 @@ def main():
     elif a.cmd == "obrero":
         cmd_obrero(a.model, a.mission, a.steps, a.ctx, a.t, a.ngl,
                    a.device, a.ts, a.turbo, a.sm, a.auto)
+    elif a.cmd == "motores":
+        cmd_motores(a.action, a.nombre)
     elif a.cmd == "cloud":
         cmd_cloud(a.model, a.prompt, a.n, a.system)
     elif a.cmd == "boss":

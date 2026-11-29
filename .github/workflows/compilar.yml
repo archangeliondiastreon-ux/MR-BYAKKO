@@ -1,0 +1,36 @@
+# La fabrica de LLMPack: compila los C# en un Windows real de GitHub.
+# En cada push: ByakkoBot.exe y Motores.exe quedan como artefactos descargables.
+name: compilar
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Bajar el codigo
+        uses: actions/checkout@v4
+
+      - name: Compilar BYAKKO BOT (bot-cs)
+        shell: cmd
+        run: |
+          cd bot-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:ByakkoBot.exe /r:System.Security.dll ByakkoBot.cs
+
+      - name: Compilar MOTORES (motores-cs)
+        shell: cmd
+        run: |
+          cd motores-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Motores.exe Motores.cs
+
+      - name: Publicar los exe como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: byakko-exes-windows
+          path: |
+            bot-cs/ByakkoBot.exe
+            motores-cs/Motores.exe
+          if-no-files-found: error
