@@ -1,6 +1,3 @@
-# MR-BYAKKO
-A POWERFULL PACKAGE OF LLM
-
 # llm-stack
 
 Qwen + llama.cpp + CLI propia. Todo corre en CPU.
@@ -208,10 +205,20 @@ llm chat mistral-7b --mem -p "..."
 
 ## KoboldCpp (capa alternativa, Windows)
 
-KoboldCpp es un fork de llama.cpp con UI propia y API OpenAI en el puerto 5001:
+KoboldCpp es un fork de llama.cpp con UI propia y API OpenAI en el puerto 5001.
 
-1. Bajá `koboldcpp.exe` de https://github.com/LostRuins/koboldcpp/releases
-2. Cargá el mismo GGUF que usa este stack:
+**Instalación en un comando** (opción 9 del PORTABLE.cmd, o directo):
+
+```cmd
+pack\kobold.cmd
+```
+
+La primera vez descarga sola `koboldcpp.exe` v1.125.1 (629MB, con resume),
+te lista los GGUF de `models\` para elegir y lanza con flags de 4070
+(`--gpulayers 16 --contextsize 4096 --flashattention`). Ajustá capas según
+VRAM libre: `pack\kobold.py modelo.gguf --gpulayers 24`.
+
+También podés bajarlo a mano y correrlo con este stack:
 
 ```cmd
 koboldcpp.exe --gpulayers 12 --contextsize 2048 --websearch off models\Mixtral-8x7B-Instruct-v0.1-GGUF\Mixtral-8x7B-Instruct-v0.1.Q4_K_M.gguf
@@ -221,6 +228,8 @@ koboldcpp.exe --gpulayers 12 --contextsize 2048 --websearch off models\Mixtral-8
 - UI web en http://localhost:5001 y API OpenAI en http://localhost:5001/v1
   (Cline: provider "OpenAI Compatible", base URL esa, model "mixtral").
 - La engrama de KoboldCpp va aparte: la UI guarda chats propios.
+- El Chat Premium Deluxe se enchufa a Kobold:
+  `python bin\chatui.py --backend http://127.0.0.1:5001/v1`
 
 ## Todo por CMD (Windows)
 
