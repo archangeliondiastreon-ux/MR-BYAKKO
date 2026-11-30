@@ -494,25 +494,41 @@ escribir y ejecutar comandos en el stack y en el proyecto activo. La
 engrama es compartida entre proyectos: lo que aprende en uno lo recuerda
 en todos.
 
-## BYAKKO EL JUEGO: la IA corre COMO un videojuego (juego-cs/)
 
-No es un launcher ni un chat con pegatinas: la conversacion ES la partida.
-El LLM narra el mundo y en cada respuesta imprime la linea de estado
-(`[HP 80/100 | ORO 120 | NIVEL 2 | INVENTARIO: ...]`); el cliente C# la
-parsea y la pinta como HUD vivo en la consola:
+## BYAKKO ENGINE: el LLM corre COMO un triple A (motor-cs/)
 
-- Barra de HP colorizada (verde/amarillo/rojo), oro, nivel, botin
-- Turnos enumerados, velocidad tok/s, barra MENTE (contexto)
-- Checkpoint CIFRADO con DPAPI (`juego-cs\secure\partida.dat`): /guardar, /cargar
-- Autosave cada 10 turnos
-- Auto-refresh: la historia se compacta sin perder nombres ni traiciones
-- Streaming token a token desde KoboldCpp (solo loopback, con PIN)
-- Persona del juego: usa `hf-model\byakko-game.persona.md` si existe
+No es un juego de texto y no es un launcher arcade: es el runtime del
+LLM presentado como un motor de videojuego AAA. Arranca con un boot de
+motor, mide FPS en vivo (FPS = tokens por segundo, contados como
+frames), muestra telemetria real (CPU %, GPU %, VRAM) como medidores
+de juego y tiene presets de calidad como cualquier AAA.
 
 ```
-juego-cs\juego.cmd
-juego-cs\build.cmd
+motor-cs\engine.cmd                      boot + chat con el motor corriendo
+motor-cs\engine.cmd --url localhost:5001 apunta a otro motor (KoboldCpp)
+motor-cs\engine.cmd --model Qwen...      nombre de modelo para el HUD
+motor-cs\engine.cmd --preset ultra       ULTRA / ALTO / ECO
+motor-cs\build.cmd                       compila Engine.exe una sola vez
 ```
 
-El CI de GitHub compila los 4 exe (ByakkoBot, Motores, Obrero, Juego) en
-un Windows real en cada push y los deja como artefactos descargables.
+Que trae:
+
+- BOOT de motor: chequeos en pantalla (motor online, GPU detectada,
+  nucleos, preset) antes de entrar al chat, como un AAA que carga.
+- FPS en vivo: cada token contado como frame, tok/s promedio al
+  terminar cada turno.
+- Telemetria: CPU % (PerformanceCounter), GPU % y VRAM (nvidia-smi,
+  cacheado 5 segundos) consultados como medidores de juego.
+- Presets de calidad: ULTRA (temperatura alta, contexto full), ALTO
+  (balanceado) y ECO (ahorro, respuestas cortas).
+- Streaming token a token desde KoboldCpp (5001) o llama-server (8080),
+  SOLO loopback, sin dependencias, log por sesion en chat-log\.
+- Compila con el csc.exe de fabrica de Windows: cero installs, cero
+  Python, un solo exe.
+
+El CI de GitHub (compilar.yml) ahora compila CUATRO exe en un Windows
+real en cada push: ByakkoBot.exe, Motores.exe, Obrero.exe y Engine.exe,
+todos como artefactos descargables. La fabrica produce los cuatro.
+
+En el pack: opcion 16 del PORTABLE.cmd y el boton "BYAKKO ENGINE: el
+LLM corre como un triple A" de la GUI.

@@ -32,11 +32,11 @@ jobs:
           cd obrero-cs
           %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Obrero.exe /r:System.Security.dll Obrero.cs
 
-      - name: Compilar JUEGO (juego-cs)
+      - name: Compilar ENGINE (motor-cs)
         shell: cmd
         run: |
-          cd juego-cs
-          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Juego.exe /r:System.Security.dll Juego.cs
+          cd motor-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Engine.exe Engine.cs
 
       - name: Publicar los exe como artefacto
         uses: actions/upload-artifact@v4
@@ -46,5 +46,5 @@ jobs:
             bot-cs/ByakkoBot.exe
             motores-cs/Motores.exe
             obrero-cs/Obrero.exe
-            juego-cs/Juego.exe
+            motor-cs/Engine.exe
           if-no-files-found: error

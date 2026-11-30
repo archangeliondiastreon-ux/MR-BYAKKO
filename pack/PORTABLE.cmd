@@ -24,7 +24,7 @@ echo   12) GUI compacta (ventanita con botones)
 echo   13) Modelo HF: subir BYAKKO-GAME a Hugging Face
 echo   14) OBRERO VIDEOJUEGO: bot autonomo (el 95 del trabajo)
 echo   15) OBRERO en C# nativo (compilado, cero dependencias)
-echo   16) BYAKKO EL JUEGO: la IA corre como videojuego (C#)
+echo   16) BYAKKO ENGINE: el LLM corre como un triple A (C#)
 echo   17) Salir
 echo.
 set /p OP="Elegi> "
@@ -43,7 +43,7 @@ if "%OP%"=="12" start "" pythonw pack\gui.py
 if "%OP%"=="13" python hf-model\subir.py
 if "%OP%"=="14" set /p MISION="Mision del jefe> " & bin\llm.cmd obrero --mission "%MISION%" --ngl 999 --cpu-moe -c 4096 --auto
 if "%OP%"=="15" pushd obrero-cs & call obrero.cmd & popd
-if "%OP%"=="16" pushd juego-cs & call juego.cmd & popd
+if "%OP%"=="16" pushd motor-cs & call engine.cmd & popd
 if "%OP%"=="17" exit /b 0
 echo.
 pause

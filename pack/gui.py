@@ -39,8 +39,8 @@ def run_obrero_cs():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
-def run_juego():
-    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "juego-cs", "juego.cmd")],
+def run_engine():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "motor-cs", "engine.cmd")],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
@@ -67,7 +67,7 @@ def main():
         ("Modelo HF: subir BYAKKO-GAME a Hugging Face", lambda: run_hf_upload()),
         ("OBRERO VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["obrero", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
         ("OBRERO C# nativo (compilado, cero dependencias)", lambda: run_obrero_cs()),
-        ("BYAKKO EL JUEGO: la IA corre como videojuego", lambda: run_juego()),
+        ("BYAKKO ENGINE: el LLM corre como un triple A", lambda: run_engine()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
