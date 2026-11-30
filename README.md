@@ -532,3 +532,39 @@ todos como artefactos descargables. La fabrica produce los cuatro.
 
 En el pack: opcion 16 del PORTABLE.cmd y el boton "BYAKKO ENGINE: el
 LLM corre como un triple A" de la GUI.
+
+## BYAKKO CAJA: la virtual box de la IA (caja-cs/)
+
+Los agentes de Claude y OpenAI corren adentro de cajas cerradas que
+vos no controlas. Esta es la nuestra: open source, local, sin nube.
+La CAJA encierra lo que la IA ejecuta usando Job Objects de Windows
+(el mismo mecanismo que usan los build servers para no dejar huercos):
+
+```
+caja-cs\caja.cmd -c "dir"                  corre un comando adentro
+caja-cs\caja.cmd --demo                    demostracion de la caja
+caja-cs\caja.cmd -c "build.cmd" --seg 120  con timeout de 2 minutos
+caja-cs\caja.cmd -c "..." --ram 512 --cpu 50 --proc 8   cajita restringida
+caja-cs\build.cmd                          compila Caja.exe una sola vez
+```
+
+Que encierra:
+
+- Job Object de Windows: todo lo que corre adentro queda encerrado.
+  Si cerras la caja, mueren TODOS los procesos (KILL_ON_JOB_CLOSE).
+- Limite de RAM duro por proceso y por caja (default 1024 MB).
+- Limite de CPU real en porcentaje (hard limit, Windows 8+).
+- Limite de procesos activos adentro (default 32).
+- Timeout: si se cuelga, GAME OVER y kill total del Job Object.
+- Filtro de comandos: destructivos BLOQUEADOS siempre (format,
+  diskpart, shutdown, bcdedit...), delicados piden permiso salvo
+  --auto (mismas listas que el Obrero).
+- En el arranque reporta que motor open source de GitHub detecta
+  cerca (KoboldCpp o llama.cpp): el motor de inferencia siempre fue
+  open source de GitHub, la caja es el candado alrededor.
+
+Compila con el csc.exe de fabrica de Windows: cero installs, cero
+dependencias, un solo exe. El CI ahora compila CINCO exe.
+
+En el pack: opcion 17 del PORTABLE.cmd, el boton "BYAKKO CAJA" de la
+GUI y el subcomando `llm caja --demo` de la CLI.

@@ -832,6 +832,21 @@ def cmd_motores(action=None, nombre=None):
     print(" Musculo al dia." if completo else " Falta musculo: usa los pull de arriba.")
 
 
+def cmd_caja(resto=None):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    exe = os.path.join(root, "caja-cs", "Caja.exe")
+    if not os.path.exists(exe):
+        print(BANNER)
+        print(" No esta compilada la caja. Una sola vez:")
+        print("   caja-cs\\build.cmd")
+        print(" Despues: llm caja -c \"dir\"  o  llm caja --demo")
+        return
+    args = [exe] + (resto if resto else [])
+    if not resto:
+        args += ["--demo"]
+    raise SystemExit(subprocess.call(args))
+
+
 def cmd_cloud(model, prompt, n, system):
     key = os.environ.get("MISTRAL_API_KEY")
     if not key:
@@ -864,7 +879,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -918,7 +933,7 @@ def cmd_doctor():
 
 def main():
     for binary in (LLAMA_CLI, LLAMA_SERVER):
-        if not os.path.exists(binary):
+        if binary and not os.path.exists(binary):
             sys.exit(f"ERROR: falta {binary}\n"
                      "Compilá con: cmake -B build -DLLAMA_BUILD_SERVER=ON && "
                      "cmake --build build --target llama-cli llama-server -j")
@@ -1005,6 +1020,8 @@ def main():
     p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
     p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
     p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
+    p_caja = sub.add_parser("caja", help="BYAKKO CAJA: la virtual box de la IA (sandbox con limites)")
+    p_caja.add_argument("resto", nargs="*", help='argumentos pasados directo a Caja.exe (-c "comando", --demo, --ram, --cpu...)')
     p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
     p_ide.add_argument("model", nargs="?", default="mistral-7b")
     p_ide.add_argument("-t", type=int, default=os.cpu_count())
@@ -1037,6 +1054,8 @@ def main():
                    a.device, a.ts, a.turbo, a.sm, a.auto)
     elif a.cmd == "motores":
         cmd_motores(a.action, a.nombre)
+    elif a.cmd == "caja":
+        cmd_caja(a.resto)
     elif a.cmd == "cloud":
         cmd_cloud(a.model, a.prompt, a.n, a.system)
     elif a.cmd == "boss":
