@@ -558,7 +558,7 @@ namespace Byakko
             if (proyectos.Count == 0)
             {
                 Console.WriteLine("No hay proyectos registrados. Registra uno:");
-                Console.WriteLine("  Obrero.exe --registrar \"C:\\ruta\mi-proyecto\"");
+                Console.WriteLine("  Obrero.exe --registrar \"C:\\ruta\\mi-proyecto\"");
                 return 0;
             }
             Console.ForegroundColor = ConsoleColor.Cyan;
