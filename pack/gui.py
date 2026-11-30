@@ -34,6 +34,11 @@ def run_hf_upload():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_obrero_cs():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "obrero-cs", "obrero.cmd")],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def main():
     win = tk.Tk()
     win.title("LLMPack - Portable Premium")
@@ -56,6 +61,7 @@ def main():
         ("Modelos descargados", lambda: run(["models"])),
         ("Modelo HF: subir BYAKKO-GAME a Hugging Face", lambda: run_hf_upload()),
         ("OBRERO VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["obrero", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
+        ("OBRERO C# nativo (compilado, cero dependencias)", lambda: run_obrero_cs()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

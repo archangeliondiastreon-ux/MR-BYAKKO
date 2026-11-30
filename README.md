@@ -454,3 +454,25 @@ kobold|llamafile` (descarga).
 Windows real de GitHub en cada push. Si algo rompe la compilacion, el PR
 lo marca antes de que llegue a tu laptop. Los exe quedan como artefactos
 descargables en la corrida (apartado Artifacts del workflow).
+
+## EL OBRERO en C# nativo (obrero-cs/)
+
+El mismo obrero autonomo, pero compilado con el csc.exe de fabrica de
+Windows: un solo exe, cero dependencias, sin Python de por medio.
+
+```
+obrero-cs\obrero.cmd -m "la mision" --auto
+obrero-cs\obrero.cmd              (pide la mision por pantalla)
+obrero-cs\build.cmd               (compila Obrero.exe una sola vez)
+```
+
+Mismo motor de misiones: herramientas cmd/read/write/list/remember/done,
+sandbox de archivos (solo dentro del stack), comandos destructivos
+BLOQUEADOS siempre (format, diskpart, shutdown, bcdedit...), delicados
+piden permiso salvo en --auto, engrama CIFRADA con DPAPI
+(obrero-cs\secure\engrama.dat), auto-refresh de contexto, log por mision
+en chat-log\ y HUD de videojuego (turnos, XP, niveles, botin final).
+
+El CI de GitHub (compilar.yml) compila ByakkoBot.exe, Motores.exe y
+Obrero.exe en un Windows real en cada push y los deja como artefactos
+descargables: la fabrica ahora produce los tres.
