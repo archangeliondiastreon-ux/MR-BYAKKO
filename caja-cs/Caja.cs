@@ -164,7 +164,7 @@ namespace Byakko
 
         static int CorrerEnCaja(string comando, string dir)
         {
-            Titulo("");
+            Console.WriteLine();
             Titulo("[TURNO] cmd: " + comando, ConsoleColor.Cyan);
 
             if (ComandoBloqueado(comando))
