@@ -14,6 +14,10 @@
 //    build.cmd  (o: csc /out:Obrero.exe /r:System.Security.dll Obrero.cs)
 //  Uso:
 //    Obrero.exe -m "la mision" [--auto] [--steps 25] [--url http://127.0.0.1:5001]
+//    Obrero.exe --registrar "C:\ruta\mi-proyecto"   registra un proyecto (cifrado)
+//    Obrero.exe --proyectos                         lista los proyectos registrados
+//    Obrero.exe -m "..." --proyecto 2               trabaja en el proyecto numero 2
+//    Obrero.exe -m "..." --proyecto "C:\ruta"       trabaja en esa carpeta
 // ============================================================
 using System;
 using System.Collections.Generic;
@@ -130,10 +134,11 @@ namespace Byakko
 
     class Obrero
     {
-        const string VERSION = "1.0";
+        const string VERSION = "1.1";
         static string Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
         static string SecDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "secure");
         static string EngramPath = Path.Combine(SecDir, "engrama.dat");
+        static string ProyectosPath = Path.Combine(SecDir, "proyectos.dat");
         static string LogDir = Path.Combine(Root, "chat-log");
 
         const string BLOQUEADOS = @"\b(format\s|diskpart|shutdown|bcdedit|vssadmin|cipher\s+/w|reg\s+(add|delete)|netsh)";
@@ -144,7 +149,9 @@ namespace Byakko
         int steps = 25;
         bool auto = false;
         int xp = 0;
+        string proyecto = "";
         List<string> engrama = new List<string>();
+        List<string> proyectos = new List<string>();
         List<string[]> history = new List<string[]>();
 
         const string SYS = "Sos EL OBRERO, un bot autonomo que trabaja para tu jefe. Haces el 95% del trabajo: "
@@ -191,6 +198,11 @@ namespace Byakko
                 else if (a == "--steps") { i++; if (i < args.Length) int.TryParse(args[i], out steps); }
                 else if (a.StartsWith("--url=")) baseUrl = a.Substring(6);
                 else if (a == "--url") { i++; if (i < args.Length) baseUrl = args[i]; }
+                else if (a == "--proyectos") { ListarProyectos(); return 0; }
+                else if (a == "--registrar") { i++; if (i < args.Length) return Registrar(args[i]); }
+                else if (a.StartsWith("--registrar=")) return Registrar(a.Substring(11));
+                else if (a == "--proyecto") { i++; if (i < args.Length) proyecto = args[i]; }
+                else if (a.StartsWith("--proyecto=")) proyecto = a.Substring(11);
                 else if (mission == "" && !a.StartsWith("-")) mission = a;
             }
             if (mission == "")
@@ -203,6 +215,23 @@ namespace Byakko
                     return 1;
                 }
                 mission = mission.Trim();
+            }
+
+            LoadProyectos();
+            if (proyecto != "")
+            {
+                string elegido = proyecto;
+                int num;
+                if (int.TryParse(proyecto, out num) && num >= 1 && num <= proyectos.Count)
+                    elegido = proyectos[num - 1];
+                if (!Directory.Exists(elegido))
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("[X] proyecto invalido: " + elegido);
+                    Console.ResetColor();
+                    return 1;
+                }
+                proyecto = Path.GetFullPath(elegido);
             }
 
             Banner();
@@ -375,6 +404,7 @@ namespace Byakko
             Console.WriteLine("  MISION: " + mission);
             Console.WriteLine("  HP (turnos): " + steps + "   XP: 0   NIVEL: 1");
             Console.WriteLine("  MODO: " + (auto ? "AUTO TOTAL" : "SUPERVISADO (pide permiso en comandos delicados)"));
+            Console.WriteLine("  PROYECTO: " + (proyecto != "" ? proyecto : "el stack (obrero-cs/../)"));
             Console.WriteLine("  Motor: " + baseUrl + " (solo loopback)");
             Console.WriteLine("==========================================");
         }
@@ -384,13 +414,22 @@ namespace Byakko
         string Sandbox(string path)
         {
             if (path == null || path.Trim() == "") return null;
-            if (!Path.IsPathRooted(path)) path = Path.Combine(Root, path);
+            if (!Path.IsPathRooted(path))
+            {
+                string baseRel = proyecto != "" ? proyecto : Root;
+                path = Path.Combine(baseRel, path);
+            }
             try { path = Path.GetFullPath(path); }
             catch { return null; }
             string r1 = Path.GetFullPath(Root).TrimEnd('\\', '/');
             string r2 = Path.GetFullPath(Directory.GetCurrentDirectory()).TrimEnd('\\', '/');
             if (path == r1 || path.StartsWith(r1 + Path.DirectorySeparatorChar)
                 || path == r2 || path.StartsWith(r2 + Path.DirectorySeparatorChar)) return path;
+            if (proyecto != "")
+            {
+                string r3 = Path.GetFullPath(proyecto).TrimEnd('\\', '/');
+                if (path == r3 || path.StartsWith(r3 + Path.DirectorySeparatorChar)) return path;
+            }
             return null;
         }
 
@@ -400,7 +439,7 @@ namespace Byakko
             var psi = new ProcessStartInfo();
             psi.FileName = "cmd.exe";
             psi.Arguments = "/c " + comando;
-            psi.WorkingDirectory = Root;
+            psi.WorkingDirectory = proyecto != "" ? proyecto : Root;
             psi.UseShellExecute = false;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
@@ -469,6 +508,65 @@ namespace Byakko
                 sb.Append(Directory.Exists(e) ? "[D] " : "[F] ").AppendLine(Path.GetFileName(e));
             }
             return sb.ToString().TrimEnd();
+        }
+
+        // ---------------- proyectos ----------------
+
+        void LoadProyectos()
+        {
+            if (!Directory.Exists(SecDir)) Directory.CreateDirectory(SecDir);
+            if (!File.Exists(ProyectosPath)) return;
+            string raw = Secure.LoadEncrypted(ProyectosPath);
+            foreach (string line in raw.Split('\n')) if (line.Trim() != "") proyectos.Add(line);
+        }
+
+        void SaveProyectos()
+        {
+            var sb = new StringBuilder();
+            foreach (string p in proyectos) sb.AppendLine(p);
+            Secure.SaveEncrypted(ProyectosPath, sb.ToString());
+        }
+
+        int Registrar(string ruta)
+        {
+            if (ruta == null || ruta.Trim() == "" || !Directory.Exists(ruta))
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("[X] carpeta invalida: " + ruta);
+                Console.ResetColor();
+                return 1;
+            }
+            string full = Path.GetFullPath(ruta);
+            LoadProyectos();
+            if (proyectos.Contains(full))
+            {
+                Console.WriteLine("Ya estaba registrado: " + full);
+                return 0;
+            }
+            proyectos.Add(full);
+            SaveProyectos();
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[OK] proyecto registrado (cifrado): " + full);
+            Console.ResetColor();
+            Console.WriteLine("Usalo con: Obrero.exe -m \"...\" --proyecto " + proyectos.Count);
+            return 0;
+        }
+
+        int ListarProyectos()
+        {
+            LoadProyectos();
+            if (proyectos.Count == 0)
+            {
+                Console.WriteLine("No hay proyectos registrados. Registra uno:");
+                Console.WriteLine("  Obrero.exe --registrar \"C:\\ruta\mi-proyecto\"");
+                return 0;
+            }
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.WriteLine("PROYECTOS registrados (cifrados): " + proyectos.Count);
+            for (int i = 0; i < proyectos.Count; i++)
+                Console.WriteLine("  " + (i + 1) + ") " + proyectos[i]);
+            Console.ResetColor();
+            return 0;
         }
 
         // ---------------- memoria ----------------

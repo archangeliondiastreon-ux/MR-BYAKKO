@@ -476,3 +476,20 @@ en chat-log\ y HUD de videojuego (turnos, XP, niveles, botin final).
 El CI de GitHub (compilar.yml) compila ByakkoBot.exe, Motores.exe y
 Obrero.exe en un Windows real en cada push y los deja como artefactos
 descargables: la fabrica ahora produce los tres.
+
+## Multi-proyecto: el Obrero corre donde el jefe mande
+
+El Obrero C# ya no queda encerrado en el stack: registra carpetas de
+proyectos (cifradas con DPAPI) y trabaja en la que le indiques.
+
+```
+obrero-cs\Obrero.exe --registrar "C:\code\mi-app"     registra un proyecto
+obrero-cs\Obrero.exe --proyectos                      lista los registrados
+obrero-cs\Obrero.exe -m "mision" --proyecto 1 --auto  trabaja en el 1
+obrero-cs\Obrero.exe -m "mision" --proyecto "C:\x"    trabaja en esa ruta
+```
+
+El sandbox se adapta: dentro de la mision, el Obrero solo puede leer,
+escribir y ejecutar comandos en el stack y en el proyecto activo. La
+engrama es compartida entre proyectos: lo que aprende en uno lo recuerda
+en todos.
