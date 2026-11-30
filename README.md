@@ -493,3 +493,26 @@ El sandbox se adapta: dentro de la mision, el Obrero solo puede leer,
 escribir y ejecutar comandos en el stack y en el proyecto activo. La
 engrama es compartida entre proyectos: lo que aprende en uno lo recuerda
 en todos.
+
+## BYAKKO EL JUEGO: la IA corre COMO un videojuego (juego-cs/)
+
+No es un launcher ni un chat con pegatinas: la conversacion ES la partida.
+El LLM narra el mundo y en cada respuesta imprime la linea de estado
+(`[HP 80/100 | ORO 120 | NIVEL 2 | INVENTARIO: ...]`); el cliente C# la
+parsea y la pinta como HUD vivo en la consola:
+
+- Barra de HP colorizada (verde/amarillo/rojo), oro, nivel, botin
+- Turnos enumerados, velocidad tok/s, barra MENTE (contexto)
+- Checkpoint CIFRADO con DPAPI (`juego-cs\secure\partida.dat`): /guardar, /cargar
+- Autosave cada 10 turnos
+- Auto-refresh: la historia se compacta sin perder nombres ni traiciones
+- Streaming token a token desde KoboldCpp (solo loopback, con PIN)
+- Persona del juego: usa `hf-model\byakko-game.persona.md` si existe
+
+```
+juego-cs\juego.cmd
+juego-cs\build.cmd
+```
+
+El CI de GitHub compila los 4 exe (ByakkoBot, Motores, Obrero, Juego) en
+un Windows real en cada push y los deja como artefactos descargables.
