@@ -568,3 +568,28 @@ dependencias, un solo exe. El CI ahora compila CINCO exe.
 
 En el pack: opcion 17 del PORTABLE.cmd, el boton "BYAKKO CAJA" de la
 GUI y el subcomando `llm caja --demo` de la CLI.
+
+## OBRERO BLINDADO: el bot completo dentro de la CAJA (1.18.0)
+
+Todo armado de una pieza: el Obrero autonomo (el bot que hace el 95%
+del trabajo) ahora puede ejecutar CADA comando adentro de la BYAKKO
+CAJA. El cerebro (el LLM) planifica, y cada accion que toca tu disco
+corre encerrada en el Job Object: RAM limitada, CPU limitada, timeout
+con GAME OVER y kill total.
+
+```
+llm obrero -m "la mision" --caja --auto          obrero Python blindado
+obrero-cs\obrero.cmd -m "la mision" --caja --auto   obrero C# blindado
+```
+
+- Si falta Caja.exe, corre igual y avisa en el HUD (CAJA: PEDIDA pero
+  no encontre caja-cs\Caja.exe).
+- Doble filtro: el Obrero bloquea los destructivos y encima la Caja
+  los vuelve a bloquear. Dos candados sobre el mismo comando.
+- Timeout doble: la caja mata a los 170s, el Obrero a los 180s.
+- La mision completa queda en chat-log\ con el rastro de cada caja.
+
+El pack entero, ensamblado: la CLI (bin/llm) arranca el motor (el
+cerebro), el Obrero es las manos, la CAJA es el blindaje, el ENGINE
+es el runtime estilo AAA y el BOT guarda la memoria cifrada. Bot +
+IA, todo local, todo open source, todo en un zip.

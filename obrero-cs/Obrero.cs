@@ -148,6 +148,7 @@ namespace Byakko
         string mission = "";
         int steps = 25;
         bool auto = false;
+        bool caja = false;
         int xp = 0;
         string proyecto = "";
         List<string> engrama = new List<string>();
@@ -194,6 +195,7 @@ namespace Byakko
                 if (a == "-m" || a == "--mission") { i++; if (i < args.Length) mission = args[i]; }
                 else if (a.StartsWith("--mission=")) mission = a.Substring(10);
                 else if (a == "--auto") auto = true;
+                else if (a == "--caja") caja = true;
                 else if (a.StartsWith("--steps=")) int.TryParse(a.Substring(8), out steps);
                 else if (a == "--steps") { i++; if (i < args.Length) int.TryParse(args[i], out steps); }
                 else if (a.StartsWith("--url=")) baseUrl = a.Substring(6);
@@ -404,6 +406,7 @@ namespace Byakko
             Console.WriteLine("  MISION: " + mission);
             Console.WriteLine("  HP (turnos): " + steps + "   XP: 0   NIVEL: 1");
             Console.WriteLine("  MODO: " + (auto ? "AUTO TOTAL" : "SUPERVISADO (pide permiso en comandos delicados)"));
+            Console.WriteLine("  CAJA: " + (caja ? (RutaCaja() != null ? "ACTIVA (Job Object: RAM, CPU, timeout, kill total)" : "PEDIDA pero no encontre caja-cs\\Caja.exe: corre sin caja") : "no (usa --caja para blindar)"));
             Console.WriteLine("  PROYECTO: " + (proyecto != "" ? proyecto : "el stack (obrero-cs/../)"));
             Console.WriteLine("  Motor: " + baseUrl + " (solo loopback)");
             Console.WriteLine("==========================================");
@@ -433,9 +436,23 @@ namespace Byakko
             return null;
         }
 
+        string RutaCaja()
+        {
+            string c1 = Path.Combine(Root, "caja-cs", "Caja.exe");
+            if (File.Exists(c1)) return c1;
+            string c2 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Caja.exe");
+            if (File.Exists(c2)) return c2;
+            return null;
+        }
+
         string Ejecutar(string comando)
         {
             if (comando.Trim() == "") return "ERROR: comando vacio";
+            if (caja)
+            {
+                string rutaCaja = RutaCaja();
+                if (rutaCaja != null) return EjecutarEnCaja(rutaCaja, comando);
+            }
             var psi = new ProcessStartInfo();
             psi.FileName = "cmd.exe";
             psi.Arguments = "/c " + comando;
@@ -472,6 +489,47 @@ namespace Byakko
                 }
             }
             catch (Exception e) { return "ERROR: " + e.Message; }
+        }
+
+        string EjecutarEnCaja(string rutaCaja, string comando)
+        {
+            string dir = proyecto != "" ? proyecto : Root;
+            var psi = new ProcessStartInfo();
+            psi.FileName = rutaCaja;
+            psi.Arguments = "-c \"" + comando + "\" --dir \"" + dir + "\" --auto --seg 170 --ram 1024";
+            psi.WorkingDirectory = dir;
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
+            var sb = new StringBuilder();
+            try
+            {
+                using (var p = Process.Start(psi))
+                {
+                    var hiloOut = new Thread(delegate()
+                    {
+                        string line;
+                        while ((line = p.StandardOutput.ReadLine()) != null) lock (sb) sb.AppendLine(line);
+                    });
+                    var hiloErr = new Thread(delegate()
+                    {
+                        string line;
+                        while ((line = p.StandardError.ReadLine()) != null) lock (sb) sb.AppendLine(line);
+                    });
+                    hiloOut.Start(); hiloErr.Start();
+                    if (!p.WaitForExit(180000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return "TIMEOUT: el comando corrio mas de 180s y se corto";
+                    }
+                    hiloOut.Join(3000); hiloErr.Join(3000);
+                    string salida = sb.ToString().Trim();
+                    if (salida.Length > 3000) salida = salida.Substring(0, 3000);
+                    return salida != "" ? salida : "(sin salida)";
+                }
+            }
+            catch (Exception e) { return "ERROR en la caja: " + e.Message; }
         }
 
         string Leer(string path)

@@ -597,6 +597,8 @@ def cmd_boss(model_query, threads, port, ctx, ngl):
 OBRERO_ENGRAMA = os.path.join(MEM_DIR, "obrero.jsonl")
 OBRERO_LOG_DIR = os.path.join(STACK_ROOT, "chat-log")
 
+OBRERO_CAJA = False
+
 OBRERO_BLOQUEADOS = re.compile(
     r"\b(format\s|diskpart|shutdown|bcdedit|vssadmin|cipher\s+/w|"
     r"reg\s+(add|delete)|netsh|wmic\s+.*delete)", re.I)
@@ -641,6 +643,17 @@ def obrero_tool(action, workdir):
         command = str(action.get("command", ""))[:2000]
         if OBRERO_BLOQUEADOS.search(command):
             return "BLOQUEADO (comando destructivo prohibido, no se ejecuta ni en modo auto): " + command
+        caja_exe = os.path.join(STACK_ROOT, "caja-cs", "Caja.exe")
+        if OBRERO_CAJA and os.path.exists(caja_exe):
+            try:
+                r = subprocess.run([caja_exe, "-c", command, "--dir", workdir,
+                                    "--auto", "--seg", "170", "--ram", "1024"],
+                                   cwd=workdir, timeout=180,
+                                   capture_output=True, text=True, errors="replace")
+                out = ((r.stdout or "") + (r.stderr or "")).strip()[:3000]
+                return out or "(sin salida)"
+            except subprocess.TimeoutExpired:
+                return "TIMEOUT: la caja mato el comando a los 180s (GAME OVER)"
         try:
             r = subprocess.run(command, shell=True, cwd=workdir, timeout=180,
                                capture_output=True, text=True, errors="replace")
@@ -681,7 +694,10 @@ def obrero_tool(action, workdir):
 
 
 def cmd_obrero(model_query, mission, steps, ctx, threads, ngl=0,
-               device=None, ts=None, turbo=False, sm=None, auto=False):
+               device=None, ts=None, turbo=False, sm=None, auto=False,
+               caja=False):
+    global OBRERO_CAJA
+    OBRERO_CAJA = caja
     model = find_model(model_query)
     workdir = os.getcwd()
     os.makedirs(OBRERO_LOG_DIR, exist_ok=True)
@@ -708,6 +724,9 @@ def cmd_obrero(model_query, mission, steps, ctx, threads, ngl=0,
     print(f"  HP (presupuesto de turnos): {steps}   XP: 0   NIVEL: 1")
     print(f"  MODELO: {os.path.basename(model)}")
     print(f"  MODO: {'AUTO TOTAL (el 95% es suyo)' if auto else 'SUPERVISADO (pide permiso en comandos delicados)'}")
+    if caja:
+        caja_ok = os.path.exists(os.path.join(STACK_ROOT, "caja-cs", "Caja.exe"))
+        print(f"  CAJA: {'ACTIVA (Job Object: RAM, CPU, timeout, kill total)' if caja_ok else 'PEDIDA pero falta caja-cs\\Caja.exe: corre sin caja'}")
     print(f"  LOG: {log_path}")
     print("=" * 60)
     messages = [{"role": "system", "content": OBRERO_SYS.format(mission=mission) + engrama},
@@ -879,7 +898,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.17.0"
+VERSION = "1.18.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -1017,6 +1036,8 @@ def main():
     p_obrero.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"])
     p_obrero.add_argument("--auto", action="store_true",
                           help="auto total: no pregunta nada (los comandos destructivos siguen bloqueados)")
+    p_obrero.add_argument("--caja", action="store_true",
+                          help="blindado: cada comando corre adentro de la BYAKKO CAJA (Job Object)")
     p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
     p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
     p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
@@ -1051,7 +1072,7 @@ def main():
         cmd_run(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
     elif a.cmd == "obrero":
         cmd_obrero(a.model, a.mission, a.steps, a.ctx, a.t, a.ngl,
-                   a.device, a.ts, a.turbo, a.sm, a.auto)
+                   a.device, a.ts, a.turbo, a.sm, a.auto, a.caja)
     elif a.cmd == "motores":
         cmd_motores(a.action, a.nombre)
     elif a.cmd == "caja":

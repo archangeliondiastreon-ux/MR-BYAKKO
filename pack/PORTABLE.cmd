@@ -26,7 +26,8 @@ echo   14) OBRERO VIDEOJUEGO: bot autonomo (el 95 del trabajo)
 echo   15) OBRERO en C# nativo (compilado, cero dependencias)
 echo   16) BYAKKO ENGINE: el LLM corre como un triple A (C#)
 echo   17) BYAKKO CAJA: la virtual box de la IA (C#)
-echo   18) Salir
+echo   18) OBRERO BLINDADO: autonomo DENTRO de la CAJA
+echo   19) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -46,7 +47,8 @@ if "%OP%"=="14" set /p MISION="Mision del jefe> " & bin\llm.cmd obrero --mission
 if "%OP%"=="15" pushd obrero-cs & call obrero.cmd & popd
 if "%OP%"=="16" pushd motor-cs & call engine.cmd & popd
 if "%OP%"=="17" pushd caja-cs & call caja.cmd --demo & popd
-if "%OP%"=="18" exit /b 0
+if "%OP%"=="18" set /p MISION="Mision del jefe> " & pushd obrero-cs & call obrero.cmd -m "%MISION%" --caja --auto & popd
+if "%OP%"=="19" exit /b 0
 echo.
 pause
 goto menu
