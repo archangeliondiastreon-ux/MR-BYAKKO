@@ -593,3 +593,34 @@ El pack entero, ensamblado: la CLI (bin/llm) arranca el motor (el
 cerebro), el Obrero es las manos, la CAJA es el blindaje, el ENGINE
 es el runtime estilo AAA y el BOT guarda la memoria cifrada. Bot +
 IA, todo local, todo open source, todo en un zip.
+
+## VS CODE: tu IA local adentro del editor (1.19.0)
+
+Copilot, pero tuyo: corre en tu 4070, sin nube, sin suscripcion, sin
+que tu codigo salga de la maquina. El servidor de LLMPack ya habla
+OpenAI-compat, asi que VS Code lo agarra con las extensiones que ya
+conoce (Continue, Cline):
+
+```
+llm serve --port 8080        el cerebro en loopback
+llm vscode                   genera las configs listas para pegar
+```
+
+`llm vscode` crea pack\vscode\continue-config.json (chat +
+autocomplete para Continue) y pack\vscode\cline-settings.json (agente
+para Cline), apuntando ambos a http://127.0.0.1:8080/v1 con el modelo
+que tengas bajado. Pegalas y listo: el agente de codigo de VS Code y
+el Obrero hablan con el mismo cerebro local.
+
+## One-click en PowerShell: pack\vscode.ps1
+
+Hace TODO solo, sin pegar nada a mano:
+
+```
+powershell -ExecutionPolicy Bypass -File pack\vscode.ps1
+```
+
+Detecta VS Code, te ofrece instalar la extension Continue, escribe la
+config de Continue (%USERPROFILE%\.continue\config.json), merguea la
+de Cline en settings.json (con backup .bak-byakko) y te ofrece levantar
+el server. PowerShell 5.1 de fabrica, cero dependencias, todo loopback.

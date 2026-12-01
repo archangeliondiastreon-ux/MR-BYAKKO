@@ -851,6 +851,65 @@ def cmd_motores(action=None, nombre=None):
     print(" Musculo al dia." if completo else " Falta musculo: usa los pull de arriba.")
 
 
+def cmd_vscode(model_query=None, port=8080):
+    model = os.path.basename(find_model(model_query)) if os.path.isdir(MODELS_DIR) \
+        and os.listdir(MODELS_DIR) else "mistral-7b-instruct"
+    cfg_dir = os.path.join(STACK_ROOT, "pack", "vscode")
+    os.makedirs(cfg_dir, exist_ok=True)
+
+    continue_cfg = {
+        "models": [{
+            "title": "BYAKKO (local, LLMPack)",
+            "provider": "openai",
+            "model": model,
+            "apiBase": "http://127.0.0.1:%d/v1" % port,
+            "apiKey": "byakko-local",
+        }],
+        "tabAutocompleteModel": {
+            "title": "BYAKKO autocomplete",
+            "provider": "openai",
+            "model": model,
+            "apiBase": "http://127.0.0.1:%d/v1" % port,
+            "apiKey": "byakko-local",
+        },
+    }
+    cline_cfg = {
+        "cline.apiProvider": "openai-compatible",
+        "cline.openaiCompatible.baseUrl": "http://127.0.0.1:%d/v1" % port,
+        "cline.openaiCompatible.modelId": model,
+        "cline.openaiCompatible.apiKey": "byakko-local",
+    }
+    with open(os.path.join(cfg_dir, "continue-config.json"), "w", encoding="utf-8") as f:
+        json.dump(continue_cfg, f, indent=2)
+    with open(os.path.join(cfg_dir, "cline-settings.json"), "w", encoding="utf-8") as f:
+        json.dump(cline_cfg, f, indent=2)
+
+    print(BANNER)
+    print(" MODO VS CODE: tu IA local adentro del editor, como Copilot")
+    print(" pero corriendo en TU GPU, sin nube, sin suscripcion.")
+    print()
+    print(" El servidor ya es OpenAI-compat: http://127.0.0.1:%d/v1" % port)
+    print(" Modelo que va a usar VS Code: %s" % model)
+    print()
+    print(" PASOS (2 minutos):")
+    print("  1. En VS Code instal\u00e1 la extension Continue (o Cline, o Both)")
+    print("  2. Si no est\u00e1 el server arriba:  llm serve --port %d" % port)
+    print("  3. Configs listas para pegar (ya generadas):")
+    print("       pack\\vscode\\continue-config.json   (Continue)")
+    print("       pack\\vscode\\cline-settings.json    (Cline)")
+    print("  4. En Continue: settings (tuerca) -> Open in config -> peg\u00e1 el")
+    print("     bloque models del json. En Cline: API Provider = OpenAI")
+    print("     Compatible, Base URL y Model del json.")
+    print("  5. Chat, autocomplete y agente de VS Code van a golpearte la")
+    print("     4070 en vez de la nube. Todo queda en loopback.")
+    print()
+    print(" Tip: para el agente tipo Copilot Agent, Cline usa el mismo")
+    print(" endpoint: el Obrero y VS Code hablan con el mismo cerebro.")
+    print()
+    print(" One-click: python pack\\vscode.ps1  (instala Continue, escribe")
+    print(" las configs con backup y levanta el server, todo solo)")
+
+
 def cmd_caja(resto=None):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     exe = os.path.join(root, "caja-cs", "Caja.exe")
@@ -898,7 +957,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -1041,6 +1100,9 @@ def main():
     p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
     p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
     p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
+    p_vscode = sub.add_parser("vscode", help="enchufa tu IA local a VS Code (Continue/Cline): genera las configs")
+    p_vscode.add_argument("model", nargs="?", default=None)
+    p_vscode.add_argument("--port", type=int, default=8080)
     p_caja = sub.add_parser("caja", help="BYAKKO CAJA: la virtual box de la IA (sandbox con limites)")
     p_caja.add_argument("resto", nargs="*", help='argumentos pasados directo a Caja.exe (-c "comando", --demo, --ram, --cpu...)')
     p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
@@ -1077,6 +1139,8 @@ def main():
         cmd_motores(a.action, a.nombre)
     elif a.cmd == "caja":
         cmd_caja(a.resto)
+    elif a.cmd == "vscode":
+        cmd_vscode(a.model, a.port)
     elif a.cmd == "cloud":
         cmd_cloud(a.model, a.prompt, a.n, a.system)
     elif a.cmd == "boss":

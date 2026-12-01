@@ -54,6 +54,11 @@ def run_obrero_caja():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_vscode():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "bin", "llm.cmd"), "vscode"],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def main():
     win = tk.Tk()
     win.title("LLMPack - Portable Premium")
@@ -80,6 +85,7 @@ def main():
         ("BYAKKO ENGINE: el LLM corre como un triple A", lambda: run_engine()),
         ("BYAKKO CAJA: la virtual box de la IA (sandbox)", lambda: run_caja()),
         ("OBRERO BLINDADO: autonomo DENTRO de la CAJA", lambda: run_obrero_caja()),
+        ("VS CODE: enchufar la IA local al editor (Continue/Cline)", lambda: run_vscode()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
