@@ -2356,6 +2356,325 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
                 pass
 
 
+CPP_TEMPLATE = r'''// GENIUS API client para @MODELO@
+// C++ puro, cero dependencias, solo loopback (127.0.0.1:8080)
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#endif
+#include <string>
+#include <iostream>
+
+static std::string JsonEscapa(const std::string& s)
+{
+    std::string r;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        char c = s[i];
+        if (c == '\\' || c == '"') { r += '\\'; r += c; }
+        else if (c == '\n') { r += "\\n"; }
+        else if (c == '\t') { r += "\\t"; }
+        else { r += c; }
+    }
+    return r;
+}
+
+static std::string Desescapa(const std::string& s)
+{
+    std::string r;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        if (s[i] == '\\' && i + 1 < s.size())
+        {
+            char c = s[i + 1];
+            if (c == 'n') { r += '\n'; i++; }
+            else if (c == 't') { r += '\t'; i++; }
+            else if (c == '"') { r += '"'; i++; }
+            else if (c == '\\') { r += '\\'; i++; }
+            else { r += c; }
+        }
+        else { r += s[i]; }
+    }
+    return r;
+}
+
+static std::string HttpPost(const std::string& body)
+{
+#ifdef _WIN32
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
+    std::string resp;
+    int sock = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) return "";
+    struct sockaddr_in dir;
+    dir.sin_family = AF_INET;
+    dir.sin_port = htons(8080);
+    dir.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (connect(sock, (struct sockaddr*)&dir, sizeof(dir)) == 0)
+    {
+        std::string req = "POST /v1/chat/completions HTTP/1.1\r\n";
+        req += "Host: 127.0.0.1:8080\r\n";
+        req += "Content-Type: application/json\r\n";
+        req += "Connection: close\r\n";
+        req += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+        req += body;
+#ifdef _WIN32
+        send(sock, req.c_str(), (int)req.size(), 0);
+        char buf[4096];
+        int n;
+        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) resp.append(buf, n);
+        closesocket(sock);
+        WSACleanup();
+#else
+        send(sock, req.c_str(), req.size(), 0);
+        char buf[4096];
+        ssize_t n;
+        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) resp.append(buf, n);
+        close(sock);
+#endif
+    }
+    return resp;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 2)
+    {
+        std::cout << "uso: client \"tu pregunta\"" << std::endl;
+        return 1;
+    }
+    std::string body = "{\"messages\":[{\"role\":\"user\",\"content\":\"" + JsonEscapa(argv[1]) + "\"}],\"max_tokens\":512}";
+    std::string resp = HttpPost(body);
+    if (resp.empty())
+    {
+        std::cout << "ERROR: sin respuesta. Levanta el motor primero: server.cmd" << std::endl;
+        return 1;
+    }
+    size_t i = resp.find("\"content\"");
+    if (i == std::string::npos)
+    {
+        std::cout << resp << std::endl;
+        return 0;
+    }
+    i = resp.find(':', i);
+    if (i == std::string::npos) { std::cout << resp << std::endl; return 0; }
+    i = resp.find('"', i);
+    if (i == std::string::npos) { std::cout << resp << std::endl; return 0; }
+    i += 1;
+    std::string contenido;
+    while (i < resp.size())
+    {
+        char c = resp[i];
+        if (c == '\\' && i + 1 < resp.size()) { contenido += c; contenido += resp[i + 1]; i += 2; continue; }
+        if (c == '"') break;
+        contenido += c;
+        i++;
+    }
+    std::cout << Desescapa(contenido) << std::endl;
+    return 0;
+}
+'''
+
+CS_TEMPLATE = r'''// GENIUS API client para @MODELO@
+// C# 5 puro (csc.exe de fabrica), cero dependencias, solo loopback
+using System;
+using System.IO;
+using System.Net;
+using System.Text;
+
+class GeniusClient
+{
+    const string URL = "http://127.0.0.1:8080/v1/chat/completions";
+
+    static string Desescapa(string s)
+    {
+        return s.Replace("\\n", "\n").Replace("\\t", "\t").Replace("\\\"", "\"").Replace("\\\\", "\\");
+    }
+
+    static void Main(string[] args)
+    {
+        if (args.Length < 1)
+        {
+            Console.WriteLine("uso: client.exe \"tu pregunta\"");
+            return;
+        }
+        string pregunta = args[0].Replace("\\", "\\\\").Replace("\"", "\\\"");
+        string body = "{\"messages\":[{\"role\":\"user\",\"content\":\"" + pregunta + "\"}],\"max_tokens\":512}";
+        try
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(URL);
+            req.Method = "POST";
+            req.ContentType = "application/json";
+            req.Timeout = 600000;
+            byte[] datos = Encoding.UTF8.GetBytes(body);
+            req.ContentLength = datos.Length;
+            using (Stream s = req.GetRequestStream())
+            {
+                s.Write(datos, 0, datos.Length);
+            }
+            string resp;
+            using (HttpWebResponse w = (HttpWebResponse)req.GetResponse())
+            using (StreamReader r = new StreamReader(w.GetResponseStream(), Encoding.UTF8))
+            {
+                resp = r.ReadToEnd();
+            }
+            int i = resp.IndexOf("\"content\"");
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i = resp.IndexOf(':', i);
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i = resp.IndexOf('"', i);
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i += 1;
+            StringBuilder sb = new StringBuilder();
+            while (i < resp.Length)
+            {
+                char ch = resp[i];
+                if (ch == '\\' && i + 1 < resp.Length)
+                {
+                    sb.Append(ch);
+                    sb.Append(resp[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if (ch == '"')
+                {
+                    break;
+                }
+                sb.Append(ch);
+                i++;
+            }
+            Console.WriteLine(Desescapa(sb.ToString()));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("ERROR: " + ex.Message);
+            Console.WriteLine("Levata el motor primero: server.cmd");
+        }
+    }
+}
+'''
+
+def cmd_geniusapi(nombre="miapi", model_query=None):
+    """GENIUS API ENGINE GENERATOR: escribe un kit completo de API local para un modelo."""
+    model = find_model(model_query)
+    base = os.path.join(STACK_ROOT, "geniusapi", nombre)
+    if os.path.exists(base):
+        sys.exit("Ya existe geniusapi/" + nombre + ". Elegi otro nombre o borrala.")
+    os.makedirs(base)
+    nombre_modelo = os.path.basename(model)
+    puerto = 8080
+    # server.cmd: levanta el motor con el modelo elegido
+    with open(os.path.join(base, "server.cmd"), "w", encoding="utf-8") as f:
+        f.write("@echo off\r\n")
+        f.write("title GENIUS API: " + nombre_modelo + "\r\n")
+        f.write("pushd %~dp0..\\..\r\n")
+        if model_query:
+            f.write("bin\\llm.cmd serve \"" + model_query + "\"\r\n")
+        else:
+            f.write("bin\\llm.cmd serve\r\n")
+    # client.cpp: cliente nativo en C++ puro (el mas rapido, binario pelado)
+    with open(os.path.join(base, "client.cpp"), "w", encoding="utf-8") as f:
+        f.write(CPP_TEMPLATE.replace("@MODELO@", nombre_modelo))
+    with open(os.path.join(base, "build_cpp.txt"), "w", encoding="utf-8") as f:
+        f.write("Como compilar el cliente C++ (mas rapido: binario nativo)\n")
+        f.write("Windows (MSVC):  cl /O2 /EHsc client.cpp /Fe:client.exe\n")
+        f.write("Windows (MinGW): g++ -O2 -o client.exe client.cpp -lws2_32\n")
+        f.write("Linux/Mac:       g++ -O2 -o client client.cpp\n")
+    # client.cs + build.cmd: cliente nativo en C# 5 (mas rapido que scripts)
+    with open(os.path.join(base, "client.cs"), "w", encoding="utf-8") as f:
+        f.write(CS_TEMPLATE.replace("@MODELO@", nombre_modelo))
+    with open(os.path.join(base, "build.cmd"), "w", encoding="utf-8") as f:
+        f.write("@echo off\r\n")
+        f.write("%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe "
+                "/out:client.exe /optimize+ client.cs\r\n")
+        f.write("if exist client.exe echo GENIUS API client compilado: client.exe\r\n")
+    # openai.json: config para editores y tools compatibles
+    with open(os.path.join(base, "openai.json"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"api_base": "http://127.0.0.1:" + str(puerto) + "/v1",
+                            "model": nombre_modelo, "api_key": "ninguna-local"}, indent=2))
+    # LEEME.txt: endpoints y ejemplos
+    with open(os.path.join(base, "LEEME.txt"), "w", encoding="utf-8") as f:
+        f.write("GENIUS API ENGINE: " + nombre + "\n")
+        f.write("Modelo: " + nombre_modelo + "\n\n")
+        f.write("1) Levantar el motor:  doble click en server.cmd (o: llm serve)\n")
+        f.write("2) Endpoint OpenAI-compat: http://127.0.0.1:" + str(puerto) + "/v1/chat/completions\n")
+        f.write("3) Cliente C# (rapido): build.cmd y despues client.exe \"pregunta\"\n")
+        f.write("   Cliente C++ (el mas rapido): ver build_cpp.txt\n")
+        f.write("4) curl de prueba:\n")
+        f.write("   curl http://127.0.0.1:" + str(puerto) + "/v1/chat/completions "
+                "-H \"Content-Type: application/json\" -d "
+                "'{\"messages\":[{\"role\":\"user\",\"content\":\"hola\"}]}'\n")
+        f.write("5) Para editores (Continue, Cline, etc.): apuntalos a openai.json\n")
+        f.write("Solo loopback: la API no escucha en la red, solo en tu maquina.\n")
+    print(c("=" * 56, "amarillo"))
+    print(c("  GENIUS API ENGINE GENERATOR - kit generado", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    print("Kit: geniusapi/" + nombre + "/")
+    for nom in ("server.cmd", "client.cs", "build.cmd", "client.cpp", "build_cpp.txt", "openai.json", "LEEME.txt"):
+        print("  " + nom)
+    print(c("Modelo: " + nombre_modelo, "verde"))
+    print(c("Levantala: server.cmd | Probala: build.cmd + client.exe \"hola\"", "cian"))
+
+
+SAGACIA_PERSONA = ("Sos LA SAGACIDAD ARTIFICIAL del LLMPack: la que lee entre "
+                   "lineas. Nada te pasa por alto: detectas lo no dicho, la trampa "
+                   "escondida, el riesgo que nadie mira y la oportunidad callada. "
+                   "Para cada situacion das 9 afinadas: 1) lo que se dijo, 2) lo que "
+                   "no se dijo, 3) lo que de verdad se quiso decir, 4) la trampa, "
+                   "5) el riesgo oculto, 6) la oportunidad escondida, 7) el detalle "
+                   "que nadie vio, 8) la pregunta correcta, 9) la jugada de una sola "
+                   "linea. Seca, afilada, sin adornos.")
+
+
+def cmd_sagacia(situacion="", model_query=None, port=None, t=None, n=400, ctx=4096):
+    if not situacion:
+        try:
+            situacion = input("Situacion para la sagacia> ").strip()
+        except EOFError:
+            situacion = ""
+        if not situacion:
+            sys.exit("No me diste ninguna situacion.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("La sagacidad artificial afila la vista ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(situacion)
+        _red4d_plantar(situacion)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("\n== LA SAGACIDAD ARTIFICIAL afina la lectura ==", "rojo"))
+        texto = _consejo_habla(puerto, SAGACIA_PERSONA,
+                               f"{res_linea}Situacion del jefe: {situacion}\n\n"
+                               "Dá las 9 afinadas, una por linea: lo que se dijo, lo que "
+                               "no se dijo, lo que de verdad se quiso decir, la trampa, "
+                               "el riesgo oculto, la oportunidad escondida, el detalle "
+                               "que nadie vio, la pregunta correcta, la jugada de una "
+                               "sola linea.", n)
+        try:
+            _red4d_plantar(situacion + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
 SABIDURIA_PERSONA = ("Sos LA SABIDURIA ARTIFICIAL del LLMPack: no respondes rapido, "
                      "pensas lento y profundo, como una sabiduria acumulada por siglos "
                      "pero hecha de numeros y novenarios. Para cada pregunta recorres "
@@ -2556,7 +2875,7 @@ def cmd_campeon():
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
-              "hyperstart", "campeon", "genius", "sabiduria"]
+              "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi"]
 
 
 def cmd_hyperos():
@@ -2631,7 +2950,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.29.3"
+VERSION = "1.29.5"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2836,6 +3155,15 @@ def main():
     p_sabiduria.add_argument("--port", type=int, default=None)
     p_sabiduria.add_argument("-t", type=int, default=None)
     p_sabiduria.add_argument("-n", type=int, default=500)
+    p_sagacia = sub.add_parser("sagacia", help="LA SAGACIDAD ARTIFICIAL: lee entre lineas con 9 afinadas (trampa, riesgo oculto, oportunidad escondida, jugada)")
+    p_sagacia.add_argument("situacion", nargs="?", default="")
+    p_sagacia.add_argument("--model", default=None)
+    p_sagacia.add_argument("--port", type=int, default=None)
+    p_sagacia.add_argument("-t", type=int, default=None)
+    p_sagacia.add_argument("-n", type=int, default=400)
+    p_gapi = sub.add_parser("geniusapi", help="GENIUS API ENGINE GENERATOR: genera un kit completo de API local (server.cmd + client.py + openai.json + LEEME) para un modelo")
+    p_gapi.add_argument("nombre", nargs="?", default="miapi")
+    p_gapi.add_argument("--model", default=None)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2908,6 +3236,10 @@ def main():
         cmd_genius(a.objetivo, a.model, a.port, a.t, a.n)
     elif a.cmd == "sabiduria":
         cmd_sabiduria(a.pregunta, a.model, a.port, a.t, a.n)
+    elif a.cmd == "sagacia":
+        cmd_sagacia(a.situacion, a.model, a.port, a.t, a.n)
+    elif a.cmd == "geniusapi":
+        cmd_geniusapi(a.nombre, a.model)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

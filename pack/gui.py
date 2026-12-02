@@ -124,6 +124,8 @@ def main():
         ("MESA DE CAMPEON: los 9 campeonatos (maestro campeon)", lambda: run(["campeon"])),
         ("SUPERGENIUS: estrategista corredor (3 lineas + plan de 9 pasos)", lambda: run(["genius"])),
         ("SABIDURIA ARTIFICIAL: piensa en 9 capas de sabiduria", lambda: run(["sabiduria"])),
+        ("SAGACIDAD ARTIFICIAL: lee entre lineas (9 afinadas)", lambda: run(["sagacia"])),
+        ("GENIUS API: genera un kit de API local para un modelo", lambda: run(["geniusapi", "miapi"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

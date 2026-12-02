@@ -921,3 +921,20 @@ llm poderes                               tu ficha completa
   contexto, la causa, el efecto, la duda honesta, la mirada de la
   tradicion, el contraste con lo opuesto, la sintesis propia y el
   consejo final. Escucha la RED 4D y replanta lo aprendido en ella.
+
+### LA SAGACIDAD ARTIFICIAL y el GENIUS API GENERATOR (1.29.4 y 1.29.5)
+
+- **LA SAGACIDAD ARTIFICIAL** (`llm sagacia "situacion"`): la que
+  lee entre lineas. 9 afinadas por situacion: lo que se dijo, lo
+  que no se dijo, lo que de verdad se quiso decir, la trampa, el
+  riesgo oculto, la oportunidad escondida, el detalle que nadie
+  vio, la pregunta correcta y la jugada de una sola linea.
+- **GENIUS API ENGINE GENERATOR** (`llm geniusapi nombre`):
+  genera un kit completo de API local para cualquier modelo en
+  `geniusapi/nombre/`: `server.cmd` (levanta el motor),
+  `client.cs` (cliente C# 5, csc.exe de fabrica, cero
+  dependencias), `build.cmd` (compila el .exe),
+  `client.cpp` (cliente C++ puro con sockets, el mas rapido,
+  binario pelado), `build_cpp.txt` (como compilarlo con MSVC o
+  MinGW), `openai.json` (config para editores compatibles) y
+  `LEEME.txt` con endpoints y ejemplos curl. Todo solo loopback.

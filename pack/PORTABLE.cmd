@@ -46,7 +46,9 @@ echo   34) HYPER START: cache calenta + HYPER MIND (10-15 GB)
 echo   35) MESA DE CAMPEON: los 9 campeonatos (maestro campeon)
 echo   36) SUPERGENIUS: estrategista corredor (traza la carrera)
 echo   37) SABIDURIA ARTIFICIAL: piensa en 9 capas
-echo   38) Salir
+echo   38) SAGACIDAD ARTIFICIAL: lee entre lineas (9 afinadas)
+echo   39) GENIUS API: genera un kit de API local para un modelo
+echo   40) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -86,6 +88,8 @@ if "%OP%"=="34" bin\llm.cmd hyperstart
 if "%OP%"=="35" bin\llm.cmd campeon
 if "%OP%"=="36" set /p OBJ="Objetivo> " & bin\llm.cmd genius "%OBJ%"
 if "%OP%"=="37" set /p PREG="Pregunta> " & bin\llm.cmd sabiduria "%PREG%"
+if "%OP%"=="38" set /p SIT="Situacion> " & bin\llm.cmd sagacia "%SIT%"
+if "%OP%"=="39" set /p NAPI="Nombre del kit> " & bin\llm.cmd geniusapi "%NAPI%"
 if "%OP%"=="33" exit /b 0
 echo.
 pause
