@@ -1067,3 +1067,37 @@ llm poderes                               tu ficha completa
   la conversion ida y vuelta y anuncia si cierra exacta.
 - El escalafon novenario (0-8, base 9) se mantiene intacto para los
   displays; el .nin es el formato practico del cero al nueve.
+
+## RAMAS DEL FANDOM: MASTERIES, MAGIAS Y KINESIS (1.30.7)
+
+- **Nuevas ramas del catalogo FANDOM** (25.476 powers), extraidas del
+  Superpower Listing completo con sus rarezas isekai:
+  - **KINESIS: 66 powers** — todas las -kinesis del listing
+    (Pyrokinesis, Aero-Telekinesis, Chi Telekinesis, ...):
+    `llm poderes kinesis`
+  - **MAGIAS: 855 powers** — todas las Magic (Absorption Magic,
+    Aether Magic, ...) y las -mancia (Abacomancy, ...):
+    `llm poderes magias`
+  - **MASTERIES: 667 powers** — todos los Mastery del listing
+    (Blade Mastery, Acting Mastery, Abstract Strategy Game Mastery, ...):
+    `llm poderes masteries`
+- **La ficha ahora muestra la seccion RAMAS DEL FANDOM** con los
+  conteos y los comandos de cada rama.
+- **Buscador combinado**: `llm poderes --buscar pyro --rama kinesis`
+  filtra dentro de la rama (cada power con su escuela y su rareza).
+  La rama tambien va como flag `--rama` o como palabra suelta.
+- Cada power sale con su letra de rareza (F a SSS) y su escuela
+  novenaria, igual que el buscador del catalogo completo.
+
+## RAMA CIENCIAS: EL FUERTE DEL MODELO (1.30.8)
+
+- **CIENCIAS: 387 powers** — la rama mas fuerte: todas las Science
+  (Aeroscience, Air Science, Arcanescience, Science Mastery, ...),
+  Physics, Chemistry, Biology, Mathematics, Astronomy, Genetics,
+  Quantum, Atomic y Molecular del listing: `llm poderes ciencias`
+- Filtro combinado tambien aca: `llm poderes --buscar quantum
+  --rama ciencias` (Absolute Quantum Absorption SSS, Bio-Quantum
+  Manipulation, ...). La ficha muestra la rama con su conteo.
+- Junto con las ramas anteriores (1.30.7): KINESIS 66, MAGIAS 855,
+  MASTERIES 667, CIENCIAS 387 — 1.975 powers catalogados por rama,
+  cada uno con su rareza isekai y su escuela novenaria.

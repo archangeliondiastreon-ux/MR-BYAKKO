@@ -2523,11 +2523,41 @@ def _sin_acentos(t):
     return "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
 
 
-def cmd_poderes(buscar=""):
+def _poderes_rama(fandom, rama):
+    """Ramas del catalogo FANDOM: kinesis, magias (magic + mancy), masteries."""
+    r = rama.lower()
+    if r.startswith("kine"):
+        return [p_ for p_ in fandom if "kinesis" in p_.lower()]
+    if r.startswith("mag") or r.startswith("hechi"):
+        return [p_ for p_ in fandom if "magic" in p_.lower() or "mancy" in p_.lower()]
+    if r.startswith("mast"):
+        return [p_ for p_ in fandom if "mastery" in p_.lower()]
+    if r.startswith("cienc") or r.startswith("scien"):
+        claves = ("science", "physics", "chemistry", "biology", "mathematic",
+                  "astronomy", "genetics", "quantum", "atomic", "molecular")
+        return [p_ for p_ in fandom if any(k in p_.lower() for k in claves)]
+    return None
+
+
+def cmd_poderes(buscar="", rama=""):
     fandom = _fandom_cargar()
+    if rama and not buscar:
+        lista = _poderes_rama(fandom, rama)
+        if lista is None:
+            print("Rama desconocida: " + rama + ". Usá kinesis, magias, masteries o ciencias.")
+            return
+        print(c("RAMA " + rama.upper() + " DEL CATALOGO FANDOM: " + str(len(lista)) + " powers", "amarillo"))
+        for p_ in lista[:40]:
+            esc = sum(ord(ch) for ch in p_) % 9
+            print(c("  [" + RAREZAS[esc] + "] " + p_, list(COLORES)[esc % 9]))
+        if len(lista) > 40:
+            print(c("  ... y " + str(len(lista) - 40) + " mas. Filtra: llm poderes " + rama + " --buscar <texto>", "gris"))
+        return
     if buscar:
+        base = _poderes_rama(fandom, rama) if rama else fandom
+        base = base if base is not None else fandom
         clave = _sin_acentos(buscar.lower())
-        hits = [p_ for p_ in fandom if clave in _sin_acentos(p_.lower())][:40]
+        hits = [p_ for p_ in base if clave in _sin_acentos(p_.lower())][:40]
         nombres_color = list(COLORES)
         print(c("CATALOGO FANDOM (SUPERPOWER LISTING): " + str(len(fandom)) + " powers", "amarillo"))
         if not hits:
@@ -2575,6 +2605,15 @@ def cmd_poderes(buscar=""):
             print(c(f"  {escuela[1]}: {dist[i_]} powers del fandom",
                     nombres_color[i_ % len(nombres_color)]))
         print(c(f"  total: {len(fandom)} powers. Busca el tuyo: llm poderes --buscar \"fire\"", "cian"))
+        kin = _poderes_rama(fandom, "kinesis")
+        mag = _poderes_rama(fandom, "magias")
+        mas = _poderes_rama(fandom, "masteries")
+        print(c("-- RAMAS DEL FANDOM --", "blanco"))
+        print(c(f"  KINESIS: {len(kin)} powers (todas las -kinesis del listing) -> llm poderes kinesis", "cian"))
+        print(c(f"  MAGIAS: {len(mag)} powers (todas las Magic y las -mancia) -> llm poderes magias", "magenta"))
+        print(c(f"  MASTERIES: {len(mas)} powers (todos los Mastery del listing) -> llm poderes masteries", "verde"))
+        cie = _poderes_rama(fandom, "ciencias")
+        print(c(f"  CIENCIAS: {len(cie)} powers (science + fisica, quimica, biologia, matematica, astronomia, cuantica: el fuerte) -> llm poderes ciencias", "azul"))
         print()
     print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
     for req, nombre in TALENTOS:
@@ -3251,7 +3290,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.6"
+VERSION = "1.30.8"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3432,6 +3471,8 @@ def main():
     p_video.add_argument("resto", nargs="*")
     p_poderes = sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + el catalogo FANDOM completo (25 mil powers) con buscador")
     p_poderes.add_argument("--buscar", default="")
+    p_poderes.add_argument("rama", nargs="?", default="", help="rama del fandom: kinesis, magias, masteries o ciencias")
+    p_poderes.add_argument("--rama", dest="rama_flag", default=None, help="alias de rama (para combinar con --buscar)")
     p_oraculo = sub.add_parser("oraculo", help="EL ORACULO DEL STAFF: las 9 voces responden como oraculo, con cifra novenaria sorteada")
     p_oraculo.add_argument("pregunta", nargs="?", default="")
     p_oraculo.add_argument("--model", default=None)
@@ -3528,7 +3569,7 @@ def main():
     elif a.cmd == "video":
         cmd_video(a.accion, a.resto)
     elif a.cmd == "poderes":
-        cmd_poderes(a.buscar)
+        cmd_poderes(a.buscar, a.rama or (a.rama_flag or ""))
     elif a.cmd == "oraculo":
         cmd_oraculo(a.pregunta, a.model, a.port, a.t)
     elif a.cmd == "hyperos":
