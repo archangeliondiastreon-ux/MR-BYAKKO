@@ -952,3 +952,20 @@ llm poderes                               tu ficha completa
   **todos los cores e hilos** del procesador (ngl 0, hilos = todos
   los logicos). Mas lento por token que la 4070, pero no consume
   un byte de VRAM y deja la GPU libre para el ESTUDIO.
+
+## EL SABIO EN CPU/APU (1.30.1)
+
+- **MEISTER OF MASTERS es un sabio que piensa**: el MODO MASTER corre
+  **exclusivamente en CPU y APU** (ngl 0, cero capas en la 4070) y lo
+  anuncia al arrancar: "EL MEISTER OF MASTERS piensa como un sabio:
+  exclusivamente CPU y APU, sin grafica (N hilos)". Un sabio no corre:
+  medita lento y profundo, y asi dicta sus decretos.
+- **Persona del sabio**: la MASTER_PERSONA del consejo/concilio/master
+  ahora piensa "lento, profundo, sin apuro, con la paciencia de quien
+  medito siglos", y su cuerpo es la CPU y la APU: no toca jamas una
+  grafica.
+- **La SABIDURIA tambien**: `llm sabiduria` anuncia que piensa en CPU
+  y APU exclusivamente, sin grafica, antes de recorrer sus 9 capas.
+- **Por que CPU/APU**: la 4070 queda libre para el ESTUDIO (imagen,
+  video y memoria eidetica) mientras el sabio delibera en los 16
+  hilos del 8845HS + la Radeon 780M.

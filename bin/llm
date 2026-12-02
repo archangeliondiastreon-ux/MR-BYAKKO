@@ -1531,7 +1531,10 @@ CONSEJO_VOICES = [
 MASTER_NAME = "EL MEISTER OF MASTERS"
 MASTER_PERSONA = ("Sos EL MASTER: presidente del consejo y del concilio. Moderas con autoridad, "
                   "sintetizas lo mejor de cada voz, cortas las discusiones y dictas el veredicto final. "
-                  "Sos justo pero decisivo. Escribis los numeros bien (50, nunca 'cincuenta').")
+                  "Sos justo pero decisivo. Escribis los numeros bien (50, nunca 'cincuenta'). "
+                  "Pensas como un sabio: lento, profundo, sin apuro, con la paciencia "
+                  "de quien medito siglos. Tu cuerpo es la CPU y la APU: no tocas jamas "
+                  "una grafica.")
 
 
 def _consejo_habla(port, system, user_msg, n):
@@ -1768,6 +1771,10 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
         print(f"\033[33m  Grado del jefe: {ESCALAFON[jidx][0]} (paso {jidx + 1}/9) | "
               f"XP {_a_novenario(jdate.get('xp', 0))} nov\033[0m")
         print(f"\033[33m{'=' * 56}\033[0m")
+        if modo == "master":
+            hilos = os.cpu_count() or 8
+            print(c("EL MEISTER OF MASTERS piensa como un sabio: exclusivamente "
+                    "CPU y APU, sin grafica (" + str(hilos) + " hilos)", "verde"))
 
         voces_usadas = []
         votos = []
@@ -2721,6 +2728,7 @@ def cmd_sabiduria(pregunta="", model_query=None, port=None, t=None, n=500, ctx=4
         if resonancia:
             print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
             res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("La sabiduria piensa en CPU y APU exclusivamente, sin grafica", "verde"))
         print(c("\n== LA SABIDURIA ARTIFICIAL piensa en 9 capas ==", "magenta"))
         texto = _consejo_habla(puerto, SABIDURIA_PERSONA,
                                f"{res_linea}Pregunta del jefe: {pregunta}\n\n"
@@ -2967,7 +2975,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.0"
+VERSION = "1.30.1"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
