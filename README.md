@@ -407,30 +407,30 @@ HF gratis aguanta 100 GB en repos privados y hasta 500 GB por archivo: tu
 GGUF de ~22.7 GB entra holgado. Tambien disponible en el menu PORTABLE
 (opcion 13) y en la GUI compacta (boton "Modelo HF").
 
-## EL OBRERO: el bot que hace el 95% del trabajo
+## EL WARDEN: el bot que hace el 95% del trabajo
 
-El set de LLMs convertido en un obrero autonomo. Le das la mision y el
+El set de LLMs convertido en un warden autonomo. Le das la mision y el
 planifica, ejecuta, verifica y te entrega el informe. Vos solo firmas.
 
 ```bash
-./bin/llm obrero -m "ordena la carpeta demo-project y hace un backup en backup/" --auto --ngl 999 --cpu-moe -c 4096
+./bin/llm warden -m "ordena la carpeta demo-project y hace un backup en backup/" --auto --ngl 999 --cpu-moe -c 4096
 ```
 
 Corre como un videojuego: HUD con HP (presupuesto de turnos), XP por paso
 concreto, subida de nivel cada 50 XP, turnos enumerados, engrama (+15 XP por
-dato guardado) y botin final (informe del obrero). GAME OVER si se agotan
+dato guardado) y botin final (informe del warden). GAME OVER si se agotan
 los turnos.
 
-Herramientas del obrero: `cmd` (comandos), `read`/`write`/`list` (archivos,
+Herramientas del warden: `cmd` (comandos), `read`/`write`/`list` (archivos,
 sandbox: solo dentro del stack o de la carpeta actual), `remember` (engrama
-permanente en `mem/obrero.jsonl`, sobrevive sesiones) y `done` (informe).
+permanente en `mem/warden.jsonl`, sobrevive sesiones) y `done` (informe).
 
 Seguridad: `format`, `diskpart`, `shutdown`, `bcdedit` y demas
 destructivos estan BLOQUEADOS siempre, incluso con `--auto`. Comandos
 delicados (`del /s`, `rm -rf`, `git push`, `pip install`) piden permiso
 salvo en modo auto. Auto-refresh de contexto: si se llena, resume y sigue.
 
-En el menu PORTABLE (opcion 14) y en la GUI compacta (boton OBRERO).
+En el menu PORTABLE (opcion 14) y en la GUI compacta (boton WARDEN).
 
 ## El musculo: gestor de motores nativos (C#)
 
@@ -455,41 +455,41 @@ Windows real de GitHub en cada push. Si algo rompe la compilacion, el PR
 lo marca antes de que llegue a tu laptop. Los exe quedan como artefactos
 descargables en la corrida (apartado Artifacts del workflow).
 
-## EL OBRERO en C# nativo (obrero-cs/)
+## EL WARDEN en C# nativo (warden-cs/)
 
-El mismo obrero autonomo, pero compilado con el csc.exe de fabrica de
+El mismo warden autonomo, pero compilado con el csc.exe de fabrica de
 Windows: un solo exe, cero dependencias, sin Python de por medio.
 
 ```
-obrero-cs\obrero.cmd -m "la mision" --auto
-obrero-cs\obrero.cmd              (pide la mision por pantalla)
-obrero-cs\build.cmd               (compila Obrero.exe una sola vez)
+warden-cs\warden.cmd -m "la mision" --auto
+warden-cs\warden.cmd              (pide la mision por pantalla)
+warden-cs\build.cmd               (compila Warden.exe una sola vez)
 ```
 
 Mismo motor de misiones: herramientas cmd/read/write/list/remember/done,
 sandbox de archivos (solo dentro del stack), comandos destructivos
 BLOQUEADOS siempre (format, diskpart, shutdown, bcdedit...), delicados
 piden permiso salvo en --auto, engrama CIFRADA con DPAPI
-(obrero-cs\secure\engrama.dat), auto-refresh de contexto, log por mision
+(warden-cs\secure\engrama.dat), auto-refresh de contexto, log por mision
 en chat-log\ y HUD de videojuego (turnos, XP, niveles, botin final).
 
 El CI de GitHub (compilar.yml) compila ByakkoBot.exe, Motores.exe y
-Obrero.exe en un Windows real en cada push y los deja como artefactos
+Warden.exe en un Windows real en cada push y los deja como artefactos
 descargables: la fabrica ahora produce los tres.
 
-## Multi-proyecto: el Obrero corre donde el jefe mande
+## Multi-proyecto: el Warden corre donde el jefe mande
 
-El Obrero C# ya no queda encerrado en el stack: registra carpetas de
+El Warden C# ya no queda encerrado en el stack: registra carpetas de
 proyectos (cifradas con DPAPI) y trabaja en la que le indiques.
 
 ```
-obrero-cs\Obrero.exe --registrar "C:\code\mi-app"     registra un proyecto
-obrero-cs\Obrero.exe --proyectos                      lista los registrados
-obrero-cs\Obrero.exe -m "mision" --proyecto 1 --auto  trabaja en el 1
-obrero-cs\Obrero.exe -m "mision" --proyecto "C:\x"    trabaja en esa ruta
+warden-cs\Warden.exe --registrar "C:\code\mi-app"     registra un proyecto
+warden-cs\Warden.exe --proyectos                      lista los registrados
+warden-cs\Warden.exe -m "mision" --proyecto 1 --auto  trabaja en el 1
+warden-cs\Warden.exe -m "mision" --proyecto "C:\x"    trabaja en esa ruta
 ```
 
-El sandbox se adapta: dentro de la mision, el Obrero solo puede leer,
+El sandbox se adapta: dentro de la mision, el Warden solo puede leer,
 escribir y ejecutar comandos en el stack y en el proyecto activo. La
 engrama es compartida entre proyectos: lo que aprende en uno lo recuerda
 en todos.
@@ -527,7 +527,7 @@ Que trae:
   Python, un solo exe.
 
 El CI de GitHub (compilar.yml) ahora compila CUATRO exe en un Windows
-real en cada push: ByakkoBot.exe, Motores.exe, Obrero.exe y Engine.exe,
+real en cada push: ByakkoBot.exe, Motores.exe, Warden.exe y Engine.exe,
 todos como artefactos descargables. La fabrica produce los cuatro.
 
 En el pack: opcion 16 del PORTABLE.cmd y el boton "BYAKKO ENGINE: el
@@ -558,7 +558,7 @@ Que encierra:
 - Timeout: si se cuelga, GAME OVER y kill total del Job Object.
 - Filtro de comandos: destructivos BLOQUEADOS siempre (format,
   diskpart, shutdown, bcdedit...), delicados piden permiso salvo
-  --auto (mismas listas que el Obrero).
+  --auto (mismas listas que el Warden).
 - En el arranque reporta que motor open source de GitHub detecta
   cerca (KoboldCpp o llama.cpp): el motor de inferencia siempre fue
   open source de GitHub, la caja es el candado alrededor.
@@ -569,28 +569,28 @@ dependencias, un solo exe. El CI ahora compila CINCO exe.
 En el pack: opcion 17 del PORTABLE.cmd, el boton "BYAKKO CAJA" de la
 GUI y el subcomando `llm caja --demo` de la CLI.
 
-## OBRERO BLINDADO: el bot completo dentro de la CAJA (1.18.0)
+## WARDEN BLINDADO: el bot completo dentro de la CAJA (1.18.0)
 
-Todo armado de una pieza: el Obrero autonomo (el bot que hace el 95%
+Todo armado de una pieza: el Warden autonomo (el bot que hace el 95%
 del trabajo) ahora puede ejecutar CADA comando adentro de la BYAKKO
 CAJA. El cerebro (el LLM) planifica, y cada accion que toca tu disco
 corre encerrada en el Job Object: RAM limitada, CPU limitada, timeout
 con GAME OVER y kill total.
 
 ```
-llm obrero -m "la mision" --caja --auto          obrero Python blindado
-obrero-cs\obrero.cmd -m "la mision" --caja --auto   obrero C# blindado
+llm warden -m "la mision" --caja --auto          warden Python blindado
+warden-cs\warden.cmd -m "la mision" --caja --auto   warden C# blindado
 ```
 
 - Si falta Caja.exe, corre igual y avisa en el HUD (CAJA: PEDIDA pero
   no encontre caja-cs\Caja.exe).
-- Doble filtro: el Obrero bloquea los destructivos y encima la Caja
+- Doble filtro: el Warden bloquea los destructivos y encima la Caja
   los vuelve a bloquear. Dos candados sobre el mismo comando.
-- Timeout doble: la caja mata a los 170s, el Obrero a los 180s.
+- Timeout doble: la caja mata a los 170s, el Warden a los 180s.
 - La mision completa queda en chat-log\ con el rastro de cada caja.
 
 El pack entero, ensamblado: la CLI (bin/llm) arranca el motor (el
-cerebro), el Obrero es las manos, la CAJA es el blindaje, el ENGINE
+cerebro), el Warden es las manos, la CAJA es el blindaje, el ENGINE
 es el runtime estilo AAA y el BOT guarda la memoria cifrada. Bot +
 IA, todo local, todo open source, todo en un zip.
 
@@ -610,7 +610,7 @@ llm vscode                   genera las configs listas para pegar
 autocomplete para Continue) y pack\vscode\cline-settings.json (agente
 para Cline), apuntando ambos a http://127.0.0.1:8080/v1 con el modelo
 que tengas bajado. Pegalas y listo: el agente de codigo de VS Code y
-el Obrero hablan con el mismo cerebro local.
+el Warden hablan con el mismo cerebro local.
 
 ## One-click en PowerShell: pack\vscode.ps1
 
@@ -691,7 +691,7 @@ llm educar --demo     demo offline del corrector, sin red
 ```
 
 Cero costo: son ~40 tokens de reglas por sesion y regex puras de la
-stdlib. El chat, el obrero y el trader hablan en cifras de una vez.
+stdlib. El chat, el warden y el trader hablan en cifras de una vez.
 
 ## BYAKKO ENGINE v2: benchmark, stress y logros (1.23.0)
 
@@ -730,7 +730,7 @@ escribe con un sistema numerico de nueve cifras.
 
 - **EL CONSEJO** (`llm consejo "pregunta"`): 9 voces del LLM debaten
   en mesa redonda y EL MASTER cierra con el veredicto final. Las
-  voces: EL NINJA, EL GENERAL, LA CIENTIFICA, EL ABOGADO, EL OBRERO,
+  voces: EL NINJA, EL GENERAL, LA CIENTIFICA, EL ABOGADO, EL WARDEN,
   EL VISIONARIO, EL GRAN MASTER, EL GREAT MASTER y EL OBB.
 - **EL CONCILIO** (`llm consejo "propuesta" --modo concilio`): las 9
   voces votan APROBAR / RECHAZAR / ABSTENERSE, escrutinio publico y,
@@ -1147,7 +1147,7 @@ llm poderes                               tu ficha completa
   LOGICA / SONIDO / ORDEN / TIEMPO; el **eje 5 es D5 MULTI-STRING**:
   muchos chats de todo tipo de tu cuenta tejidos en un solo hilo.
 - **Multi-string**: escanea chat-log/ y mem/ y clasifica cada chat
-  por tipo (chat, consejo, oraculo, obrero, estudio, engine, bench,
+  por tipo (chat, consejo, oraculo, warden, estudio, engine, bench,
   engrama, ...) con archivos, KB y tokens aproximados por tipo, y el
   total de conversacion viva de la cuenta.
 - **Ahi entra el LOGGER DEL DINAMO (la RTX de 8 GB de VRAM)**: en

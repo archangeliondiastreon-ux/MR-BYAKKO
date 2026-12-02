@@ -34,8 +34,8 @@ def run_hf_upload():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
-def run_obrero_cs():
-    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "obrero-cs", "obrero.cmd")],
+def run_warden_cs():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "warden-cs", "warden.cmd")],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
@@ -54,8 +54,8 @@ def run_caja():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
-def run_obrero_caja():
-    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "obrero-cs", "obrero.cmd"), "--caja", "--auto"],
+def run_warden_caja():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "warden-cs", "warden.cmd"), "--caja", "--auto"],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
@@ -100,12 +100,12 @@ def main():
         ("WITCHER: instalacion guiada", lambda: run_wizard()),
         ("Modelos descargados", lambda: run(["models"])),
         ("Modelo HF: subir BYAKKO-GAME a Hugging Face", lambda: run_hf_upload()),
-        ("OBRERO VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["obrero", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
-        ("OBRERO C# nativo (compilado, cero dependencias)", lambda: run_obrero_cs()),
+        ("WARDEN VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["warden", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
+        ("WARDEN C# nativo (compilado, cero dependencias)", lambda: run_warden_cs()),
         ("BYAKKO ENGINE: el LLM corre como un triple A", lambda: run_engine()),
         ("ENGINE v2: benchmark BYAKKO MARK (grado S/A/B/C)", lambda: run_engine_bench()),
         ("BYAKKO CAJA: la virtual box de la IA (sandbox)", lambda: run_caja()),
-        ("OBRERO BLINDADO: autonomo DENTRO de la CAJA", lambda: run_obrero_caja()),
+        ("WARDEN BLINDADO: autonomo DENTRO de la CAJA", lambda: run_warden_caja()),
         ("VS CODE: enchufar la IA local al editor (Continue/Cline)", lambda: run_vscode()),
         ("QUILOMBO: prueba de fuego de la CAJA (ataques)", lambda: run_quilombo()),
         ("TRADER ARST: bot de trading paper (auto, Stellar DEX)", lambda: run_trader()),

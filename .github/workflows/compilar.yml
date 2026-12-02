@@ -26,11 +26,11 @@ jobs:
           cd motores-cs
           %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Motores.exe Motores.cs
 
-      - name: Compilar OBRERO (obrero-cs)
+      - name: Compilar WARDEN (warden-cs)
         shell: cmd
         run: |
-          cd obrero-cs
-          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Obrero.exe /r:System.Security.dll Obrero.cs
+          cd warden-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Warden.exe /r:System.Security.dll Warden.cs
 
       - name: Compilar ENGINE (motor-cs)
         shell: cmd
@@ -51,7 +51,7 @@ jobs:
           path: |
             bot-cs/ByakkoBot.exe
             motores-cs/Motores.exe
-            obrero-cs/Obrero.exe
+            warden-cs/Warden.exe
             motor-cs/Engine.exe
             caja-cs/Caja.exe
           if-no-files-found: error

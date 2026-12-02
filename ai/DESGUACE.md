@@ -16,7 +16,7 @@ descarga en la PC del jefe y no viaja en el zip.
 - FLUX.1-schnell: generacion de imagenes. Pedazo: el ESTUDIO rapido
   (OJO: FLUX.1-dev NO, es non-commercial; solo schnell).
 - Phi-3 / Phi-4 (Microsoft): MIT en la practica del desguace;
-  verificar model card. Pedazo: razonador chico para el OBRERO.
+  verificar model card. Pedazo: razonador chico para el WARDEN.
 - DeepSeek-R1 (distill): MIT. Pedazo: cadena de pensamiento larga.
 - vLLM: servidor de inferencia. Pedazo alternativo al llama-server
   si algun dia se necesita batch masivo.

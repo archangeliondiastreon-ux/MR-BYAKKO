@@ -1,6 +1,6 @@
 // ============================================================
-//  OBRERO v1.0 - bot autonomo en C# puro, motor KoboldCpp
-//  El set de LLMs convertido en obrero: le das la mision y el
+//  WARDEN v1.0 - bot autonomo en C# puro, motor KoboldCpp
+//  El set de LLMs convertido en warden: le das la mision y el
 //  planifica, ejecuta, verifica y entrega el informe final.
 //
 //    - Herramientas: cmd, read, write, list, remember, done
@@ -11,13 +11,13 @@
 //    - SOLO loopback. Sin telemetria, sin nube, sin dependencias
 //
 //  Compila con el csc.exe que trae Windows (.NET Framework 4.x):
-//    build.cmd  (o: csc /out:Obrero.exe /r:System.Security.dll Obrero.cs)
+//    build.cmd  (o: csc /out:Warden.exe /r:System.Security.dll Warden.cs)
 //  Uso:
-//    Obrero.exe -m "la mision" [--auto] [--steps 25] [--url http://127.0.0.1:5001]
-//    Obrero.exe --registrar "C:\ruta\mi-proyecto"   registra un proyecto (cifrado)
-//    Obrero.exe --proyectos                         lista los proyectos registrados
-//    Obrero.exe -m "..." --proyecto 2               trabaja en el proyecto numero 2
-//    Obrero.exe -m "..." --proyecto "C:\ruta"       trabaja en esa carpeta
+//    Warden.exe -m "la mision" [--auto] [--steps 25] [--url http://127.0.0.1:5001]
+//    Warden.exe --registrar "C:\ruta\mi-proyecto"   registra un proyecto (cifrado)
+//    Warden.exe --proyectos                         lista los proyectos registrados
+//    Warden.exe -m "..." --proyecto 2               trabaja en el proyecto numero 2
+//    Warden.exe -m "..." --proyecto "C:\ruta"       trabaja en esa carpeta
 // ============================================================
 using System;
 using System.Collections.Generic;
@@ -34,11 +34,11 @@ namespace Byakko
     {
         public static byte[] Protect(byte[] data)
         {
-            return ProtectedData.Protect(data, Encoding.UTF8.GetBytes("ByakkoObrero"), DataProtectionScope.CurrentUser);
+            return ProtectedData.Protect(data, Encoding.UTF8.GetBytes("ByakkoWarden"), DataProtectionScope.CurrentUser);
         }
         public static byte[] Unprotect(byte[] data)
         {
-            return ProtectedData.Unprotect(data, Encoding.UTF8.GetBytes("ByakkoObrero"), DataProtectionScope.CurrentUser);
+            return ProtectedData.Unprotect(data, Encoding.UTF8.GetBytes("ByakkoWarden"), DataProtectionScope.CurrentUser);
         }
         public static void SaveEncrypted(string path, string text)
         {
@@ -132,7 +132,7 @@ namespace Byakko
         }
     }
 
-    class Obrero
+    class Warden
     {
         const string VERSION = "1.1";
         static string Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
@@ -155,7 +155,7 @@ namespace Byakko
         List<string> proyectos = new List<string>();
         List<string[]> history = new List<string[]>();
 
-        const string SYS = "Sos EL OBRERO, un bot autonomo que trabaja para tu jefe. Haces el 95% del trabajo: "
+        const string SYS = "Sos EL WARDEN, un bot autonomo que trabaja para tu jefe. Haces el 95% del trabajo: "
             + "el jefe solo da la mision y lee el informe final.\n\n"
             + "MISION ACTUAL: {MISSION}\n\n"
             + "REGLAS:\n"
@@ -174,8 +174,8 @@ namespace Byakko
 
         static int Main(string[] args)
         {
-            Console.Title = "OBRERO v" + VERSION + " - modo videojuego";
-            try { return new Obrero().Run(args); }
+            Console.Title = "WARDEN v" + VERSION + " - modo videojuego";
+            try { return new Warden().Run(args); }
             catch (Exception e)
             {
                 Console.ForegroundColor = ConsoleColor.Red;
@@ -271,7 +271,7 @@ namespace Byakko
 
             if (!Directory.Exists(SecDir)) Directory.CreateDirectory(SecDir);
             if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
-            string logPath = Path.Combine(LogDir, "obrero-cs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+            string logPath = Path.Combine(LogDir, "warden-cs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             LoadEngram();
 
             history.Add(new string[] { "user", "Arranca la mision. Primera accion en JSON." });
@@ -385,7 +385,7 @@ namespace Byakko
 
             if (informe == null) informe = "GAME OVER: se agoto el presupuesto de " + steps + " turnos. XP final: " + xp + ".";
             Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine("\n=== BOTIN: INFORME DEL OBRERO ===");
+            Console.WriteLine("\n=== BOTIN: INFORME DEL WARDEN ===");
             Console.ResetColor();
             Console.WriteLine(informe);
             Console.ForegroundColor = ConsoleColor.Magenta;
@@ -399,7 +399,7 @@ namespace Byakko
         {
             Console.ForegroundColor = ConsoleColor.Yellow;
             Console.WriteLine("==========================================");
-            Console.WriteLine("  OBRERO v" + VERSION + "  -  MODO VIDEOJUEGO (C#)");
+            Console.WriteLine("  WARDEN v" + VERSION + "  -  MODO VIDEOJUEGO (C#)");
             Console.WriteLine("  Bot autonomo: el 95% del trabajo es suyo");
             Console.WriteLine("==========================================");
             Console.ResetColor();
@@ -407,7 +407,7 @@ namespace Byakko
             Console.WriteLine("  HP (turnos): " + steps + "   XP: 0   NIVEL: 1");
             Console.WriteLine("  MODO: " + (auto ? "AUTO TOTAL" : "SUPERVISADO (pide permiso en comandos delicados)"));
             Console.WriteLine("  CAJA: " + (caja ? (RutaCaja() != null ? "ACTIVA (Job Object: RAM, CPU, timeout, kill total)" : "PEDIDA pero no encontre caja-cs\\Caja.exe: corre sin caja") : "no (usa --caja para blindar)"));
-            Console.WriteLine("  PROYECTO: " + (proyecto != "" ? proyecto : "el stack (obrero-cs/../)"));
+            Console.WriteLine("  PROYECTO: " + (proyecto != "" ? proyecto : "el stack (warden-cs/../)"));
             Console.WriteLine("  Motor: " + baseUrl + " (solo loopback)");
             Console.WriteLine("==========================================");
         }
@@ -606,7 +606,7 @@ namespace Byakko
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine("[OK] proyecto registrado (cifrado): " + full);
             Console.ResetColor();
-            Console.WriteLine("Usalo con: Obrero.exe -m \"...\" --proyecto " + proyectos.Count);
+            Console.WriteLine("Usalo con: Warden.exe -m \"...\" --proyecto " + proyectos.Count);
             return 0;
         }
 
@@ -616,7 +616,7 @@ namespace Byakko
             if (proyectos.Count == 0)
             {
                 Console.WriteLine("No hay proyectos registrados. Registra uno:");
-                Console.WriteLine("  Obrero.exe --registrar \"C:\\ruta\\mi-proyecto\"");
+                Console.WriteLine("  Warden.exe --registrar \"C:\\ruta\\mi-proyecto\"");
                 return 0;
             }
             Console.ForegroundColor = ConsoleColor.Cyan;

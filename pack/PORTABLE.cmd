@@ -22,11 +22,11 @@ echo   10) WITCHER: instalacion guiada paso a paso
 echo   11) BYAKKO BOT en C# (Kobold, alta seguridad)
 echo   12) GUI compacta (ventanita con botones)
 echo   13) Modelo HF: subir BYAKKO-GAME a Hugging Face
-echo   14) OBRERO VIDEOJUEGO: bot autonomo (el 95 del trabajo)
-echo   15) OBRERO en C# nativo (compilado, cero dependencias)
+echo   14) WARDEN VIDEOJUEGO: bot autonomo (el 95 del trabajo)
+echo   15) WARDEN en C# nativo (compilado, cero dependencias)
 echo   16) BYAKKO ENGINE: el LLM corre como un triple A (C#)
 echo   17) BYAKKO CAJA: la virtual box de la IA (C#)
-echo   18) OBRERO BLINDADO: autonomo DENTRO de la CAJA
+echo   18) WARDEN BLINDADO: autonomo DENTRO de la CAJA
 echo   19) VS CODE: enchufar la IA local al editor (Continue/Cline)
 echo   20) QUILOMBO: prueba de fuego de la CAJA (ataques al sandbox)
 echo   21) TRADER ARST: bot de trading paper (auto, Stellar DEX)
@@ -69,11 +69,11 @@ if "%OP%"=="10" python pack\wizard.py
 if "%OP%"=="11" pushd bot-cs & call bot.cmd & popd
 if "%OP%"=="12" start "" pythonw pack\gui.py
 if "%OP%"=="13" python hf-model\subir.py
-if "%OP%"=="14" set /p MISION="Mision del jefe> " & bin\llm.cmd obrero --mission "%MISION%" --ngl 999 --cpu-moe -c 4096 --auto
-if "%OP%"=="15" pushd obrero-cs & call obrero.cmd & popd
+if "%OP%"=="14" set /p MISION="Mision del jefe> " & bin\llm.cmd warden --mission "%MISION%" --ngl 999 --cpu-moe -c 4096 --auto
+if "%OP%"=="15" pushd warden-cs & call warden.cmd & popd
 if "%OP%"=="16" pushd motor-cs & call engine.cmd & popd
 if "%OP%"=="17" pushd caja-cs & call caja.cmd --demo & popd
-if "%OP%"=="18" set /p MISION="Mision del jefe> " & pushd obrero-cs & call obrero.cmd -m "%MISION%" --caja --auto & popd
+if "%OP%"=="18" set /p MISION="Mision del jefe> " & pushd warden-cs & call warden.cmd -m "%MISION%" --caja --auto & popd
 if "%OP%"=="19" bin\llm.cmd vscode
 if "%OP%"=="20" pushd caja-cs & call caja.cmd --quilombo & popd
 if "%OP%"=="21" bin\llm.cmd trader
