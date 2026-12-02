@@ -28,7 +28,8 @@ echo   16) BYAKKO ENGINE: el LLM corre como un triple A (C#)
 echo   17) BYAKKO CAJA: la virtual box de la IA (C#)
 echo   18) OBRERO BLINDADO: autonomo DENTRO de la CAJA
 echo   19) VS CODE: enchufar la IA local al editor (Continue/Cline)
-echo   20) Salir
+echo   20) QUILOMBO: prueba de fuego de la CAJA (ataques al sandbox)
+echo   21) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -50,7 +51,8 @@ if "%OP%"=="16" pushd motor-cs & call engine.cmd & popd
 if "%OP%"=="17" pushd caja-cs & call caja.cmd --demo & popd
 if "%OP%"=="18" set /p MISION="Mision del jefe> " & pushd obrero-cs & call obrero.cmd -m "%MISION%" --caja --auto & popd
 if "%OP%"=="19" bin\llm.cmd vscode
-if "%OP%"=="20" exit /b 0
+if "%OP%"=="20" pushd caja-cs & call caja.cmd --quilombo & popd
+if "%OP%"=="21" exit /b 0
 echo.
 pause
 goto menu

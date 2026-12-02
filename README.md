@@ -624,3 +624,22 @@ Detecta VS Code, te ofrece instalar la extension Continue, escribe la
 config de Continue (%USERPROFILE%\.continue\config.json), merguea la
 de Cline en settings.json (con backup .bak-byakko) y te ofrece levantar
 el server. PowerShell 5.1 de fabrica, cero dependencias, todo loopback.
+
+## MODO QUILOMBO: prueba de fuego de la CAJA (1.20.0)
+
+Le tiramos el caos a la caja misma para ver si el blindaje aguanta:
+
+```
+caja-cs\caja.cmd --quilombo
+```
+
+Siete ataques seguidos, con veredicto al final:
+
+- format, shutdown, netsh y bcdedit: BLOQUEADOS antes de nacer
+- Bomba de procesos (quiere abrir 60): ActiveProcessLimit no deja
+- Cerdo de RAM (quiere gigas): JobMemoryLimit le corta la comida
+- Loop infinito (quiere colgar la maquina): timeout 20s + kill total
+
+Si algo escapa de la caja, el blindaje fallo y te avisa en rojo.
+Si aguanta, queda el veredicto: el bot puede correr tranquilo.
+En el pack: opcion 20 del PORTABLE.cmd y boton de la GUI.

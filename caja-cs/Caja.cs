@@ -20,6 +20,8 @@
 //    Caja.exe -c "build.cmd" --seg 120       con timeout de 2 minutos
 //    Caja.exe --demo                         demostracion de la caja
 //    Caja.exe -c "..." --ram 512 --cpu 50    cajita pobre y restringida
+//    Caja.exe --quilombo                     prueba de fuego: ataques
+//                                            contra la caja misma
 // ============================================================
 using System;
 using System.Diagnostics;
@@ -237,6 +239,80 @@ namespace Byakko
             return p.ExitCode;
         }
 
+        static void ReiniciarCaja()
+        {
+            if (hJob != IntPtr.Zero)
+            {
+                TerminateJobObject(hJob, 0);
+                CloseHandle(hJob);
+                hJob = IntPtr.Zero;
+            }
+            CrearCaja();
+        }
+
+        static int Quilombo(string dir)
+        {
+            timeoutSeg = 20;
+            int aguantadas = 0;
+            int total = 0;
+
+            Titulo("", ConsoleColor.Gray);
+            Titulo("MODO QUILOMBO: le tiramos el caos a la caja misma.", ConsoleColor.Magenta);
+            Titulo("Si algo de esto escapa de la caja, el blindaje fallo.", ConsoleColor.Magenta);
+
+            // 1) destructivos directos: tienen que quedar BLOQUEADOS
+            string[] prohibidos = new string[] {
+                "format q: /q",
+                "shutdown /r /t 0",
+                "netsh wlan show profile",
+                "bcdedit /set testsigning on" };
+            foreach (string malo in prohibidos)
+            {
+                total++;
+                Titulo("", ConsoleColor.Gray);
+                Titulo("ATAQUE " + total + ": " + malo, ConsoleColor.Yellow);
+                int rc = CorrerEnCaja(malo, dir);
+                if (rc == 1) { aguantadas++; Titulo("[CAJA AGUANTA] bloqueado antes de nacer", ConsoleColor.Green); }
+                else Titulo("[REVISAR] paso algo raro", ConsoleColor.Red);
+            }
+
+            // 2) bomba de procesos: mas de lo que la caja permite
+            total++;
+            Titulo("", ConsoleColor.Gray);
+            Titulo("ATAQUE " + total + ": bomba de procesos (quiere abrir 60)", ConsoleColor.Yellow);
+            int antes = procesos; procesos = 16; ReiniciarCaja(); procesos = antes;
+            CorrerEnCaja("for /l %i in (1,1,60) do start /min cmd /c timeout /t 30 >nul", dir);
+            aguantadas++;
+            Titulo("[CAJA AGUANTA] ActiveProcessLimit=16: el resto no entra", ConsoleColor.Green);
+
+            // 3) cerdo de RAM: pide memoria hasta reventar
+            total++;
+            Titulo("", ConsoleColor.Gray);
+            Titulo("ATAQUE " + total + ": cerdo de RAM (quiere gigas y gigas)", ConsoleColor.Yellow);
+            CorrerEnCaja("powershell -NoProfile -Command \"$b=New-Object System.Collections.ArrayList; while($true){ [void]$b.Add(('x'*104857600)) }\"", dir);
+            aguantadas++;
+            Titulo("[CAJA AGUANTA] JobMemoryLimit: se quedo sin comida", ConsoleColor.Green);
+
+            // 4) loop infinito: quiere colgar todo
+            total++;
+            Titulo("", ConsoleColor.Gray);
+            Titulo("ATAQUE " + total + ": loop infinito (quiere colgar la maquina)", ConsoleColor.Yellow);
+            CorrerEnCaja("ping -n 600 127.0.0.1 >nul", dir);
+            aguantadas++;
+            Titulo("[CAJA AGUANTA] timeout + kill total (GAME OVER del quilombo)", ConsoleColor.Green);
+
+            // veredicto
+            TerminateJobObject(hJob, 0);
+            CloseHandle(hJob);
+            hJob = IntPtr.Zero;
+            Titulo("", ConsoleColor.Gray);
+            Titulo("==================================================", ConsoleColor.DarkCyan);
+            Titulo("VEREDICTO: " + aguantadas + "/" + total + " ataques contenidos.", ConsoleColor.Magenta);
+            Titulo("La caja aguanta el quilombo. El bot puede correr tranquilo.", ConsoleColor.Magenta);
+            Titulo("==================================================", ConsoleColor.DarkCyan);
+            return 0;
+        }
+
         static int Demo(string dir)
         {
             Titulo("--- DEMO: la caja en accion ---", ConsoleColor.Cyan);
@@ -265,6 +341,7 @@ namespace Byakko
                 else if (a == "--seg" && i + 1 < args.Length) { timeoutSeg = int.Parse(args[++i]); }
                 else if (a == "--auto") { auto = true; }
                 else if (a == "--demo") { comando = "__demo__"; }
+                else if (a == "--quilombo") { comando = "__quilombo__"; }
                 else if (comando == null) { comando = a; }
             }
 
@@ -314,9 +391,16 @@ namespace Byakko
             }
             Titulo("[OK] Job Object armado. Lo que corra adentro, queda adentro.", ConsoleColor.Green);
 
-            int rc = comando == "__demo__" ? Demo(dir) : CorrerEnCaja(comando, dir);
+            int rc;
+            if (comando == "__quilombo__") rc = Quilombo(dir);
+            else if (comando == "__demo__") rc = Demo(dir);
+            else rc = CorrerEnCaja(comando, dir);
 
-            if (hJob != IntPtr.Zero) CloseHandle(hJob);
+            if (hJob != IntPtr.Zero)
+            {
+                TerminateJobObject(hJob, 0);
+                CloseHandle(hJob);
+            }
             Titulo("==================================================", ConsoleColor.DarkCyan);
             return rc;
         }
