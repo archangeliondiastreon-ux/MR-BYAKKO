@@ -910,6 +910,179 @@ def cmd_vscode(model_query=None, port=8080):
     print(" las configs con backup y levanta el server, todo solo)")
 
 
+def cmd_trader(turnos=0, cada=30, umbral=0.01, max_usdc=50.0, stop_pct=5.0,
+               issuer=None, cerebro=False, demo=False):
+    """BYAKKO TRADER: ARST (stablecoin del peso) vs stablecoin en el DEX
+    de Stellar. Paper por defecto, auto total con limites duros."""
+    import random
+    ISSUER = issuer or "GCSAZVWXZKWS4XS223M5F54H2B6XPIIXZZGP7KEAIU6YSL5HDRGCI3DG"
+    USDC_ISSUER = "GA5XIGA5C7QTPTWXQHY6MCJLMAX434BZT3TZ3JVI7Z6JKWOEF6ZIDNMY"
+    ledger = os.path.join(STACK_ROOT, "mem", "trader.jsonl")
+    os.makedirs(os.path.dirname(ledger), exist_ok=True)
+    est = {"usdc": 100.0, "arst": 0.0, "trades": 0, "ganados": 0, "perdidos": 0}
+    capital0 = est["usdc"]
+
+    def _get(url):
+        req = urllib.request.Request(url, headers={"User-Agent": "LLMPack/1.21"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def precio_mercado():
+        """Precio ARST en USDC: punto medio del orderbook del DEX de Stellar."""
+        url = ("https://horizon.stellar.org/order_book?selling_asset_type="
+               "credit_alphanum4&selling_asset_code=ARST&selling_asset_issuer="
+               + ISSUER + "&buying_asset_type=credit_alphanum4&buying_asset_code="
+               "USDC&buying_asset_issuer=" + USDC_ISSUER + "&limit=5")
+        d = _get(url)
+        bids = d.get("bids", [])
+        asks = d.get("asks", [])
+        if not bids or not asks:
+            return None
+        bid = float(bids[0]["price"])
+        ask = float(asks[0]["price"])
+        return {"bid": bid, "ask": ask, "mid": (bid + ask) / 2.0,
+                "spread": ask - bid}
+
+    def valor_justo():
+        """Fair value de ARST en USD: 1 / dolar cripto venta (dolarapi)."""
+        d = _get("https://dolarapi.com/v1/dolares/cripto")
+        venta = float(d.get("venta", 0))
+        return 1.0 / venta if venta > 0 else None
+
+    def decidir(mercado, justo):
+        if mercado is None or justo is None:
+            return None
+        if mercado["mid"] < justo * (1 - umbral) and est["usdc"] >= 1:
+            return {"lado": "BUY", "usdc": min(max_usdc, est["usdc"]),
+                    "precio": mercado["ask"]}
+        if mercado["mid"] > justo * (1 + umbral) and est["arst"] > 0:
+            return {"lado": "SELL", "arst": est["arst"], "precio": mercado["bid"]}
+        return None
+
+    def ejecutar(orden, turno):
+        if orden["lado"] == "BUY":
+            arst = orden["usdc"] / orden["precio"]
+            est["usdc"] -= orden["usdc"]
+            est["arst"] += arst
+            est["trades"] += 1
+            linea = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "turno": turno,
+                     "lado": "BUY", "usdc": round(orden["usdc"], 4),
+                     "arst": round(arst, 2), "precio": round(orden["precio"], 8)}
+        else:
+            usdc = orden["arst"] * orden["precio"]
+            est["usdc"] += usdc
+            est["arst"] = 0.0
+            est["trades"] += 1
+            if usdc > orden["arst"] * valor_base:
+                est["ganados"] += 1
+            else:
+                est["perdidos"] += 1
+            linea = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "turno": turno,
+                     "lado": "SELL", "usdc": round(usdc, 4),
+                     "arst": round(orden["arst"], 2), "precio": round(orden["precio"], 8)}
+        est["arst"] = round(est["arst"], 8)
+        with open(ledger, "a", encoding="utf-8") as f:
+            f.write(json.dumps(linea) + chr(10))
+        color = "\033[32m" if orden["lado"] == "SELL" else "\033[36m"
+        print(color + "  [TRADE] " + orden["lado"] + " " + str(linea.get("arst"))
+              + " ARST @ " + str(linea.get("precio")) + "\033[0m")
+
+    print("=" * 62)
+    print("\033[33m  BYAKKO TRADER v1 - ARST (peso on-chain) vs stablecoin\033[0m")
+    print("=" * 62)
+    print("  Par:       ARST/USDC en el DEX de Stellar (SDEX)")
+    print("  Emisor:    " + ISSUER[:20] + "...")
+    print("  Estrategia: mean-reversion, umbral " + str(int(umbral * 100)) + "%")
+    print("  Limites:   max " + str(max_usdc) + " USDC por trade, stop-loss "
+          + str(stop_pct) + "%, capital paper 100 USDC")
+    print("  Modo:      " + ("DEMO (precios sinteticos, sin red)" if demo
+                            else "PAPER (precios reales, plata simulada)"))
+    if not demo:
+        print("  [!] El modo REAL (ordenes on-chain firmadas) llega en la")
+        print("      proxima iteracion: primero probamos la estrategia en paper.")
+    print("=" * 62)
+
+    valor_base = None
+    random.seed(42)
+    turno = 0
+    max_turnos = turnos if turnos > 0 else 10 ** 9
+    try:
+        while turno < max_turnos:
+            turno += 1
+            if demo:
+                if valor_base is None:
+                    valor_base = 0.00105
+                justo = valor_base * (1 + random.uniform(-0.004, 0.004))
+                drift = random.uniform(-0.02, 0.02)
+                if turno % 3 == 0:
+                    drift *= -3
+                m = max(0.0005, justo * (1 + drift))
+                mercado = {"bid": m * 0.999, "ask": m * 1.001, "mid": m,
+                           "spread": m * 0.002}
+            else:
+                try:
+                    mercado = precio_mercado()
+                    justo = valor_justo()
+                except Exception as e:
+                    print("  [X] feed caido (" + str(e) + "), reintento en "
+                          + str(cada) + "s")
+                    time.sleep(cada)
+                    continue
+                if valor_base is None:
+                    valor_base = justo
+
+            pnl = est["usdc"] + est["arst"] * (mercado["mid"] if mercado else valor_base) - capital0
+            pnl_pct = pnl / capital0 * 100
+            print("\033[90m[T" + str(turno) + "]\033[0m ARST/USDC mid="
+                  + (("%.8f" % mercado["mid"]) if mercado else "n/a")
+                  + "  justo=" + (("%.8f" % justo) if justo else "n/a")
+                  + "  desvio=" + (("%+.2f%%" % ((mercado["mid"] / justo - 1) * 100)) if mercado and justo else "n/a")
+                  + "  P&L=" + ("%+.2f USDC (%+.2f%%)" % (pnl, pnl_pct))
+                  + "  usdc=" + ("%.2f" % est["usdc"])
+                  + "  arst=" + ("%.2f" % est["arst"]))
+
+            if cerebro and turno % 3 == 0 and not demo and LLAMA_SERVER:
+                try:
+                    q = ("Datos: ARST/USDC mid=" + str(mercado["mid"])
+                         + ", valor justo USD=" + str(justo)
+                         + ". Respondes SOLO COMPRO / VENDER / ESPERAR.")
+                    cuerpo = json.dumps({"model": "local", "stream": False,
+                                         "messages": [{"role": "user", "content": q}]}).encode("utf-8")
+                    req = urllib.request.Request(
+                        LLAMA_SERVER.rstrip("/") + "/v1/chat/completions",
+                        data=cuerpo, headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        opin = json.loads(r.read().decode("utf-8"))
+                    print("  [CEREBRO] " + opin["choices"][0]["message"]["content"].strip()[:80])
+                except Exception:
+                    pass
+
+            orden = decidir(mercado, justo)
+            if orden:
+                ejecutar(orden, turno)
+
+            if pnl_pct <= -stop_pct:
+                print("=" * 62)
+                print("\033[31m  GAME OVER: stop-loss del " + str(stop_pct)
+                      + "% tocado. El bot se apaga solo.\033[0m")
+                print("  Cuentas: " + str(est))
+                print("  Ledger: " + ledger)
+                print("=" * 62)
+                return 1
+            time.sleep(cada if not demo else 0.2)
+    except KeyboardInterrupt:
+        print()
+    pnl = est["usdc"] + est["arst"] * (valor_base or 0) - capital0
+    print("=" * 62)
+    print("  SESION CERRADA. Trades: " + str(est["trades"])
+          + "  ganados: " + str(est["ganados"])
+          + "  perdidos: " + str(est["perdidos"])
+          + "  P&L: %+.2f USDC" % pnl)
+    print("  Ledger completo en: " + ledger)
+    print("=" * 62)
+    return 0
+
+
 def cmd_caja(resto=None):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     exe = os.path.join(root, "caja-cs", "Caja.exe")
@@ -957,7 +1130,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.20.0"
+VERSION = "1.21.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -1082,7 +1255,7 @@ def main():
     p_boss.add_argument("--port", type=int, default=8080)
     p_boss.add_argument("-c", "--ctx", type=int, default=8192)
     p_boss.add_argument("--ngl", type=int, default=0)
-    p_obrero = sub.add_parser("obrero", help="bot autonomo en modo videojuego: hace el 95% del trabajo")
+    p_obrero = sub.add_parser("obrero", help="bot autonomo en modo videojuego: hace el 95%% del trabajo")
     p_obrero.add_argument("model", nargs="?", default=None)
     p_obrero.add_argument("-m", "--mission", required=True, help="la mision del jefe, en palabras simples")
     p_obrero.add_argument("--steps", type=int, default=25, help="presupuesto de turnos (HP)")
@@ -1100,6 +1273,15 @@ def main():
     p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
     p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
     p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
+    p_trader = sub.add_parser("trader", help="BYAKKO TRADER: ARST (peso on-chain) vs stablecoin en el DEX de Stellar (paper, auto)")
+    p_trader.add_argument("--turnos", type=int, default=0, help="turnos a correr (0 = infinito)")
+    p_trader.add_argument("--cada", type=int, default=30, help="segundos entre turnos (default 30)")
+    p_trader.add_argument("--umbral", type=float, default=0.01, help="desvio para operar (default 0.01 = 1%%)")
+    p_trader.add_argument("--max-usdc", type=float, default=50.0, help="max USDC por trade (default 50)")
+    p_trader.add_argument("--stop-pct", type=float, default=5.0, help="stop-loss %% (default 5)")
+    p_trader.add_argument("--issuer", default=None, help="issuer ARST alternativo")
+    p_trader.add_argument("--cerebro", action="store_true", help="el LLM local opina cada 3 turnos")
+    p_trader.add_argument("--demo", action="store_true", help="precios sinteticos, sin red: para probar el motor")
     p_vscode = sub.add_parser("vscode", help="enchufa tu IA local a VS Code (Continue/Cline): genera las configs")
     p_vscode.add_argument("model", nargs="?", default=None)
     p_vscode.add_argument("--port", type=int, default=8080)
@@ -1141,6 +1323,9 @@ def main():
         cmd_caja(a.resto)
     elif a.cmd == "vscode":
         cmd_vscode(a.model, a.port)
+    elif a.cmd == "trader":
+        cmd_trader(a.turnos, a.cada, a.umbral, a.max_usdc, a.stop_pct,
+                   a.issuer, a.cerebro, a.demo)
     elif a.cmd == "cloud":
         cmd_cloud(a.model, a.prompt, a.n, a.system)
     elif a.cmd == "boss":

@@ -643,3 +643,29 @@ Siete ataques seguidos, con veredicto al final:
 Si algo escapa de la caja, el blindaje fallo y te avisa en rojo.
 Si aguanta, queda el veredicto: el bot puede correr tranquilo.
 En el pack: opcion 20 del PORTABLE.cmd y boton de la GUI.
+
+## BYAKKO TRADER: ARST (peso on-chain) vs stablecoin (1.21.0)
+
+ARST es la stablecoin del peso argentino (Settle Network, 1:1 con
+ARS) y no tiene exchange centralizado: se opera en el DEX de Stellar.
+El TRADER vigila el orderbook ARST/USDC en loop y compara contra el
+valor justo (dolar cripto de dolarapi.com): compra cuando el peso
+on-chain esta barato y vende cuando esta caro. Auto total, en PAPER
+(plata simulada) hasta que la estrategia este probada:
+
+```
+llm trader                      paper con precios reales, loop infinito
+llm trader --demo --turnos 30   motor con precios sinteticos, sin red
+llm trader --umbral 0.02 --max-usdc 20 --stop-pct 3
+llm trader --cerebro            el LLM local opina cada 3 turnos
+```
+
+Limites duros de fabrica: max 50 USDC por trade, stop-loss del 5%
+con GAME OVER (el bot se apaga solo), ledger completo de cada trade
+en mem\trader.jsonl. El modo REAL (ordenes on-chain firmadas con tu
+clave Stellar, guardada con DPAPI) llega despues de validar la
+estrategia en paper: no hay atajos con la plata.
+
+Esto NO es consejo financiero: es un simulador con datos reales para
+probar estrategias. El peso on-chain puede desviarse por poca
+liquidez, y ahi esta la oportunidad y tambien la trampa.
