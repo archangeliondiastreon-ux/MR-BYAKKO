@@ -34,6 +34,18 @@ def run_hf_upload():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_launcher():
+    exe = os.path.join(ROOT, "launcher-cs", "launcher.cmd")
+    subprocess.Popen(["cmd", "/c", exe], cwd=ROOT,
+                     creationflags=CREATE_NEW_CONSOLE)
+
+
+def run_utf8():
+    ps1 = os.path.join(ROOT, "pack", "utf8.ps1")
+    subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", ps1],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def run_warden_cs():
     subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "warden-cs", "warden.cmd")],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
@@ -132,6 +144,8 @@ def main():
         ("AI: el desguace de IAs (Apache y otros)", lambda: run(["ai"])),
         ("RED 5D: multi-string de tus chats + logger VRAM", lambda: run(["red5d"])),
         ("CONSOLA DE LA VRAM: vigila el dinamo de 8 GB", lambda: run(["vram"])),
+        ("LAUNCHER (exe): poderes + servicios + warlock", lambda: run_launcher()),
+        ("LA ENIE: UTF-8 fijo en consola y Python", lambda: run_utf8()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

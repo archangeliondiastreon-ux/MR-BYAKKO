@@ -44,6 +44,12 @@ jobs:
           cd caja-cs
           %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Caja.exe Caja.cs
 
+      - name: Compilar LAUNCHER (launcher-cs)
+        shell: cmd
+        run: |
+          cd launcher-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:Launcher.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Launcher.cs
+
       - name: Publicar los exe como artefacto
         uses: actions/upload-artifact@v4
         with:
@@ -54,4 +60,5 @@ jobs:
             warden-cs/Warden.exe
             motor-cs/Engine.exe
             caja-cs/Caja.exe
+            launcher-cs/Launcher.exe
           if-no-files-found: error

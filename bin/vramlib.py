@@ -110,6 +110,26 @@ def tabla(filas, n=10):
     return out
 
 
+def vigilia(ruta_csv=None, refresco=10):
+    """Modo servicio: muestrea para siempre, sin interaccion.
+    Es lo que corre el DINAMO del launcher: bin/vramlib.py --vigilia 10
+    """
+    if ruta_csv is None:
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ruta_csv = os.path.join(base, "mem", "dinamo.csv")
+    print("DINAMO EN VIGILIA: una muestra cada " + str(refresco)
+          + "s -> " + ruta_csv + " (Ctrl+C para cortar)")
+    while True:
+        fila = muestra()
+        if fila:
+            log_csv(ruta_csv, fila)
+            print("GPU {gpu_pct}% | VRAM {vram_usada_mb}/{vram_total_mb} MB"
+                  " | {temp_c} C | {watts} W".format(**fila))
+        else:
+            print("Sin grafica visible: todo corre en CPU/APU.")
+        time.sleep(refresco)
+
+
 def consola(ruta_csv=None, refresco=10):
     """REPL de la VRAM: estado, log, resumen, vigilancia, refresco, salir."""
     if ruta_csv is None:
@@ -196,4 +216,15 @@ def consola(ruta_csv=None, refresco=10):
 
 
 if __name__ == "__main__":
-    consola()
+    import sys
+    if "--vigilia" in sys.argv:
+        i = sys.argv.index("--vigilia")
+        seg = 10
+        if len(sys.argv) > i + 1:
+            try:
+                seg = max(1, int(sys.argv[i + 1]))
+            except ValueError:
+                pass
+        vigilia(refresco=seg)
+    else:
+        consola()

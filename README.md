@@ -1182,3 +1182,34 @@ llm poderes                               tu ficha completa
 - Aislada con cuidado: `bin/llm` la carga con SourceFileLoader desde
   su misma carpeta; si no esta, el pack sigue andando y el resto del
   codigo lo detecta (`vramlib is None`).
+
+## LAUNCHER PORTABLE CON EXE - SERVICIOS Y WARLOCK (1.31.4)
+
+- **El launcher portable con un EXE** (`launcher-cs/Launcher.cs`): una
+  sola ventana, estilo Pinokio pero sin fallos y con cero
+  dependencias: se compila con el csc.exe de fabrica (C# 5 estricto)
+  y solo usa .NET Framework, que ya trae Windows. Corre con
+  `launcher-cs\launcher.cmd` (compila solo si falta el exe) o
+  doble clic en `Launcher.exe`. Opcion 46 del PORTABLE y boton en la
+  GUI. CI lo compila y lo deja en el artefacto (6 exe).
+- **PODERES**: 22 botones, uno por comando del pack (chat, serve,
+  warden, deportivo, vram, hyperos, consejo, poderes, imagen, video,
+  estudio, oraculo, master, nin, ai, red5d, doctor, cpu, ...). Cada
+  poder abre su propia consola: el launcher nunca se traba.
+- **SERVICIOS, estilo capa de servicios de sistema**: cada servicio
+  arranca, queda VIVO dentro del launcher con su log en el panel y
+  se apaga con el mismo boton (taskkill /T, sin huerfanos):
+  SERVIDOR (llama-server 8080), WARDEN (bot autonomo) y DINAMO
+  (vramlib --vigilia: el logger de la RTX 8 GB muestreando cada 10s
+  a mem/dinamo.csv, modo servicio nuevo y no interactivo).
+- **WARLOCK**: el hechicero. Un clic e invoca TODOS los servicios
+  que no esten vivos. Cerro el circulo y el pack completo despierta.
+- **Panel de log con hora** por linea, pie con servicios vivos, y al
+  cerrar la ventana se apagan todos los servicios (nada queda
+  colgado). Si bin\llm.cmd no esta, avisa con claridad y no explota.
+- **LA ENIE (opcion 47, botón GUI, pack/utf8.ps1)**: PowerShell que
+  deja el UTF-8 clavado en tres pisos: consola (chcp 65001 +
+  encodings), Python (PYTHONUTF8=1 y PYTHONIOENCODING=utf-8, fijos a
+  nivel usuario con setx con -Fijo) y sugerencia del UTF-8 global del
+  sistema (sin tocar el registro: esa decision es tuya). Cada corrida
+  queda anotada en la memoria del pack: mem/utf8.txt.
