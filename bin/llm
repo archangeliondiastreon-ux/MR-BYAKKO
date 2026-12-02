@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.request
 
 STACK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +89,11 @@ PRESETS = {
         "repo": "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
         "default_quant": "Q4_K_M",
         "desc": "COLOSO: MoE de 30B parametros (solo 3B activos). ~18.6 GB. Muchos mas parametros y bajo los 30 GB.",
+    },
+    "cerebro": {
+        "repo": "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF",
+        "default_quant": "UD-TQ1_0",
+        "desc": "CEREBRO: MoE de 109B parametros (17B activos), conciencia superior. ~29.3 GB en ternario (TQ1_0), al limite del tope de 30 GB. Requiere llama.cpp reciente.",
     },
     "titan": {
         "repo": "bartowski/gpt-oss-20b-GGUF",
@@ -1507,6 +1513,141 @@ def _consejo_log(registro):
         pass
 
 
+# ---------- RED 4D: armado de pensamiento acelerado y ampliado ----------
+# En vez de una caja de datos de cubitos: una red de nodos en 4 ejes
+# (LOGICA, SONIDO, ORDEN, TIEMPO), coordenadas novenarias 0-8, con
+# aristas que se refuerzan y un motor de pulso que ensambla pensamiento.
+RED4D_PATH = os.path.join(STACK_ROOT, "mem", "red4d.json")
+RED4D_EJES = ("LOGICA", "SONIDO", "ORDEN", "TIEMPO")
+
+
+def _red4d_cargar():
+    try:
+        with open(RED4D_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+            if isinstance(d, dict) and "nodos" in d:
+                return d
+    except Exception:
+        pass
+    return {"nodos": {}, "aristas": [], "paso": 0}
+
+
+def _red4d_guardar(red):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(RED4D_PATH, "w", encoding="utf-8") as f:
+            json.dump(red, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _red4d_palabras(texto):
+    t = unicodedata.normalize("NFD", texto.lower())
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    palabras = re.findall(r"[a-z0-9]{4,}", t)
+    stop = {"para", "como", "esta", "esto", "eso", "pero", "porque", "cuando",
+            "unos", "unas", "tiene", "tienen", "hacia", "sobre", "entre",
+            "tambien", "quiero", "puede", "debe", "cada", "mas", "muy", "del",
+            "los", "las", "una", "que", "con", "por", "sin", "sus", "vos"}
+    return [w for w in palabras if w not in stop][:40]
+
+
+def _red4d_plantar(texto):
+    red = _red4d_cargar()
+    ws = _red4d_palabras(texto)
+    if not ws:
+        return red
+    paso = red.get("paso", 0)
+    red["paso"] = (paso + 1) % 9
+    for w in ws:
+        n = red["nodos"].get(w)
+        if n is None:
+            # 4 ejes novenarios: LOGICA = suma de caracteres, SONIDO = inicial,
+            # ORDEN = largo de la palabra, TIEMPO = paso actual
+            x = sum(ord(ch) for ch in w) % 9
+            y = (ord(w[0]) - 97) % 9
+            z = len(w) % 9
+            red["nodos"][w] = {"coords": [x, y, z, paso], "peso": 1}
+        else:
+            n["peso"] = n.get("peso", 1) + 1
+            n["coords"][3] = paso  # el tiempo avanza para todos
+    ids = [w for w in ws if w in red["nodos"]]
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            a, b = ids[i], ids[j]
+            if a == b:
+                continue
+            for e in red["aristas"]:
+                if (e["a"], e["b"]) in ((a, b), (b, a)):
+                    e["fuerza"] = min(9, e.get("fuerza", 1) + 1)
+                    break
+            else:
+                red["aristas"].append({"a": a, "b": b, "fuerza": 1})
+    if len(red["aristas"]) > 2000:
+        red["aristas"].sort(key=lambda e: -e.get("fuerza", 1))
+        red["aristas"] = red["aristas"][:2000]
+    _red4d_guardar(red)
+    return red
+
+
+def _red4d_pulsar(texto, saltos=2, tope=9):
+    red = _red4d_cargar()
+    ws = [w for w in _red4d_palabras(texto) if w in red["nodos"]]
+    if not ws:
+        return []
+    vecinos = {}
+    for e in red["aristas"]:
+        vecinos.setdefault(e["a"], []).append(e)
+        vecinos.setdefault(e["b"], []).append(e)
+    actual = {w: 1.0 for w in ws}
+    resultado = {}
+    for _ in range(saltos):
+        siguiente = {}
+        for nodo, carga in actual.items():
+            for e in vecinos.get(nodo, []):
+                otro = e["b"] if e["a"] == nodo else e["a"]
+                if otro in ws:
+                    continue
+                f = e.get("fuerza", 1) * carga
+                siguiente[otro] = siguiente.get(otro, 0) + f
+        actual = siguiente
+        for k, v in siguiente.items():
+            resultado[k] = resultado.get(k, 0) + v
+    orden = sorted(resultado.items(), key=lambda kv: -kv[1])[:tope]
+    return [k for k, _ in orden]
+
+
+def cmd_red4d(plantar="", pulsar=""):
+    if plantar:
+        _red4d_plantar(plantar)
+        print(c(f"Plantado en la RED 4D ({len(_red4d_palabras(plantar))} palabras). "
+                "La red crece y las aristas se refuerzan.", "verde"))
+        return
+    red = _red4d_cargar()
+    nodos, aristas = red["nodos"], red["aristas"]
+    print(c("=" * 56, "azul"))
+    print(c("  RED 4D - armado de pensamiento acelerado y ampliado", "azul"))
+    print(c("=" * 56, "azul"))
+    print("En vez de una caja de datos de cubitos: nodos en 4 ejes")
+    print("(LOGICA, SONIDO, ORDEN, TIEMPO), coordenadas novenarias 0-8,")
+    print("aristas que se refuerzan con el uso y pulso que ensambla ideas.")
+    print(f"Nodos: {len(nodos)} | aristas: {len(aristas)} | paso temporal: {red.get('paso', 0)}/9")
+    if nodos:
+        print("Hubs (los mas pensados):")
+        hubs = sorted(nodos.items(), key=lambda kv: -kv[1].get("peso", 1))[:9]
+        for w, n in hubs:
+            x, y, z, t = n["coords"]
+            print(f"  {w:16s} peso {n.get('peso', 1):3d} | coords {x}{y}{z}{t} (nov)")
+    if pulsar:
+        resonancia = _red4d_pulsar(pulsar)
+        if resonancia:
+            print(c("Pensamiento ensamblado (pulsar): " + ", ".join(resonancia), "amarillo"))
+        else:
+            print("La red todavia no resuena con eso. Alimenta la red y volve a pulsar.")
+
+
 def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
                 ctx=4096, port=None, t=None):
     if not pregunta:
@@ -1519,6 +1660,15 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
     modo = modo.lower()
     if modo not in ("consejo", "concilio", "master"):
         sys.exit("Modo invalido: consejo | concilio | master")
+
+    resonancia = _red4d_pulsar(pregunta)
+    _red4d_plantar(pregunta)
+    if resonancia:
+        print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+        contexto_red = ("Resonancia de la RED 4D (pensamiento ensamblado del jefe): "
+                        + ", ".join(resonancia) + ".")
+    else:
+        contexto_red = ""
 
     proc = None
     try:
@@ -1558,7 +1708,7 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
                 transc += f"{nombre}: {texto}\n"
             print(f"\n\033[35m== {MASTER_NAME} cierra el consejo ==\033[0m")
             msg = (f"Consulta del jefe: {pregunta}\n\nActa del debate:\n{transc}\n"
-                   f"Sintetiza lo mejor de cada voz y dicta el VEREDICTO FINAL en 6 lineas.")
+                   f"{contexto_red}Sintetiza lo mejor de cada voz y dicta el VEREDICTO FINAL en 6 lineas.")
             final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
             voces_usadas.append((MASTER_NAME, final))
 
@@ -1592,7 +1742,7 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
             else:
                 extra = "Hay empate: tu voto de calidad desempata."
             msg = (f"Propuesta del jefe: {pregunta}\n\nActa de votacion:\n{acta}\n\n"
-                   f"{extra} Dicta el VEREDICTO del concilio en 6 lineas y los proximos pasos.")
+                   f"{extra}{contexto_red}Dicta el VEREDICTO del concilio en 6 lineas y los proximos pasos.")
             final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
             voces_usadas.append((MASTER_NAME, final))
         else:  # modo master
@@ -1612,7 +1762,7 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
             print(f"\n\033[35m== {MASTER_NAME} dicta el DECRETO FINAL (inapelable) ==\033[0m")
             msg = (f"Consulta del jefe: {pregunta}\n\nTu decreto preliminar:\n{decreto}\n\n"
                    f"Observaciones del consejo:\n{objeciones}\n"
-                   f"Dicta el DECRETO FINAL (inapelable), incorporando lo que valga la pena.")
+                   f"{contexto_red}Dicta el DECRETO FINAL (inapelable), incorporando lo que valga la pena.")
             final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
             voces_usadas.append((MASTER_NAME, final))
 
@@ -1623,6 +1773,8 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
                       "consulta": pregunta, "voces": [n_ for n_, _ in voces_usadas],
                       "votos": [{"voz": nom, "voto": v} for nom, v, _ in votos],
                       "veredicto": voces_usadas[-1][1] if voces_usadas else ""})
+        if voces_usadas:
+            _red4d_plantar(pregunta + " " + voces_usadas[-1][1])
         print(f"\n\033[33mActa guardada en mem/consejo.jsonl\033[0m")
     finally:
         if proc is not None:
@@ -2068,8 +2220,15 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
         nombre_color = list(COLORES)[cifra % len(COLORES)]
         print(c(f"  EL STAFF DIBUJA LA CIFRA: {_a_novenario(cifra)} "
                 f"({cifra} en decimal, sistema novenario)", nombre_color))
+        resonancia = _red4d_pulsar(pregunta)
+        _red4d_plantar(pregunta)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = ("Resonancia de la RED 4D del jefe: "
+                         + ", ".join(resonancia) + ". ")
         texto = _consejo_habla(puerto, ORACULO_PERSONA,
-                               f"Pregunta del jefe: {pregunta}\n"
+                               f"Pregunta del jefe: {pregunta}\n{res_linea}"
                                f"La cifra sorteada es {_a_novenario(cifra)} del sistema novenario. "
                                f"Integrale su sentido a la profecia.", 200)
         try:
@@ -2081,6 +2240,7 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
                                     "pregunta": pregunta, "cifra": cifra,
                                     "cifra_nov": _a_novenario(cifra),
                                     "respuesta": texto}, ensure_ascii=False) + "\n")
+                _red4d_plantar(pregunta + " " + texto)
         except Exception:
             pass
     finally:
@@ -2093,7 +2253,7 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
 
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
-              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud"]
+              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d"]
 
 
 def cmd_hyperos():
@@ -2168,7 +2328,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.27.0"
+VERSION = "1.28.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2354,6 +2514,9 @@ def main():
     p_oraculo.add_argument("--port", type=int, default=None)
     p_oraculo.add_argument("-t", type=int, default=None)
     sub.add_parser("hyperos", help="HYPER OS: el sistema operativo de tu IA local (shell con todos los comandos del pack)")
+    p_red4d = sub.add_parser("red4d", help="RED 4D: armado de pensamiento acelerado y ampliado (4 ejes novenarios, adios a la caja de datos de cubitos)")
+    p_red4d.add_argument("--plantar", default="")
+    p_red4d.add_argument("--pulsar", default="")
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2416,6 +2579,8 @@ def main():
         cmd_oraculo(a.pregunta, a.model, a.port, a.t)
     elif a.cmd == "hyperos":
         cmd_hyperos()
+    elif a.cmd == "red4d":
+        cmd_red4d(a.plantar, a.pulsar)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

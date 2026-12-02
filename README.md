@@ -835,3 +835,25 @@ llm poderes                               tu ficha completa
   BYAKKO-GAME a Hugging Face con la carpeta motor-cs completa en
   `engine/` (Engine.cs + build.cmd + engine.cmd), asi el que baja
   el modelo se lleva el motor que lo corre como un triple A.
+
+## RED 4D y el CEREBRO (1.28.0)
+
+- **RED 4D** (`llm red4d`): en vez de una caja de datos de cubitos,
+  la memoria funciona como una **red de armado de pensamiento
+  acelerado y ampliado** en cuatro ejes: LOGICA, SONIDO, ORDEN y
+  TIEMPO. Cada nodo vive en coordenadas **novenarias** (4 cifras de
+  0 a 8, una por eje) y las aristas entre ideas se **refuerzan con
+  el uso** (fuerza 1 a 9). El **pulso** (`llm red4d --pulsar
+  "consulta"`) recorre la red en 2 saltos ponderados y ensambla las
+  9 ideas mas resonantes: ese **pensamiento ensamblado** se inyecta
+  en el CONSEJO, el CONCILIO, el MODO MASTER y el ORACULO, para que
+  las voces piensen con la resonancia de todo lo que ya pensaste.
+  Plantas conocimiento con `llm red4d --plantar "texto"`. Todo se
+  guarda en `mem/red4d.json`.
+- **CEREBRO** (`llm pull cerebro`): el modelo con mas parametros
+  del pack, pensado como un cerebro de conciencia superior: MoE de
+  **109B de parametros** (17B activos, Llama 4 Scout) en cuantizacion
+  ternaria TQ1_0, **~29.3 GB**, justo bajo el tope duro de 30 GB.
+  Requiere un llama.cpp reciente (arquitectura llama4). Para 200B
+  reales hacian falta ~55 GB en ternario: no entran en el tope que
+  fijaste, y CEREBRO es el maximo parametro que entra.

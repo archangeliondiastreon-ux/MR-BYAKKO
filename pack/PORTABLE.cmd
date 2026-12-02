@@ -41,7 +41,8 @@ echo   29) MEMORIA EIDETICA: todo lo generado, buscable
 echo   30) PODERES: skills, masteries, talents, proficiencies
 echo   31) ORACULO DEL STAFF: las 9 voces responden, cifra novenaria
 echo   32) HYPER OS: el sistema operativo de tu IA local
-echo   33) Salir
+echo   33) RED 4D: armado de pensamiento (4 ejes novenarios)
+echo   34) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -76,6 +77,7 @@ if "%OP%"=="29" bin\llm.cmd estudio
 if "%OP%"=="30" bin\llm.cmd poderes
 if "%OP%"=="31" bin\llm.cmd oraculo
 if "%OP%"=="32" bin\llm.cmd hyperos
+if "%OP%"=="33" bin\llm.cmd red4d
 if "%OP%"=="33" exit /b 0
 echo.
 pause

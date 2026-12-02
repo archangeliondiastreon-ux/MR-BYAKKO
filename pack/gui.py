@@ -119,6 +119,7 @@ def main():
         ("PODERES: angeles, skills, masteries, talents, proficiencies", lambda: run(["poderes"])),
         ("ORACULO DEL STAFF: las 9 voces responden (cifra novenaria)", lambda: run(["oraculo"])),
         ("HYPER OS: el sistema operativo de tu IA local", lambda: run(["hyperos"])),
+        ("RED 4D: armado de pensamiento acelerado (4 ejes, novenario)", lambda: run(["red4d"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
