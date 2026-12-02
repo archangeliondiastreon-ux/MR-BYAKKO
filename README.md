@@ -969,3 +969,16 @@ llm poderes                               tu ficha completa
 - **Por que CPU/APU**: la 4070 queda libre para el ESTUDIO (imagen,
   video y memoria eidetica) mientras el sabio delibera en los 16
   hilos del 8845HS + la Radeon 780M.
+
+## SUPERGENIO SUPERSABIO OMNI Y PROFESIONAL (1.30.2)
+
+- **Jerarquia elevada**: el MEISTER OF MASTERS ya no es solo un sabio
+  que piensa: es un **supergenio supersabio omni y profesional**.
+  Domina todas las disciplinas a la vez (codigo, estrategia, economia,
+  ciencia, arte, guerra y silencio) y cada respuesta suya es obra de
+  especialista: exacta, sobria, sin adornos ni vaguedades.
+- **Banner omni**: al entrar al MODO MASTER anuncia su titulo completo:
+  "EL MEISTER OF MASTERS: supergenio supersabio omni y profesional
+  piensa como un sabio, exclusivamente CPU y APU, sin grafica".
+- **Mantiene el cuerpo CPU/APU** (1.30.1): ngl 0, todos los hilos del
+  8845HS, la 4070 libre para el ESTUDIO.

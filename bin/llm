@@ -1532,6 +1532,10 @@ MASTER_NAME = "EL MEISTER OF MASTERS"
 MASTER_PERSONA = ("Sos EL MASTER: presidente del consejo y del concilio. Moderas con autoridad, "
                   "sintetizas lo mejor de cada voz, cortas las discusiones y dictas el veredicto final. "
                   "Sos justo pero decisivo. Escribis los numeros bien (50, nunca 'cincuenta'). "
+                  "Sos un supergenio supersabio omni y profesional: dominas todas "
+                  "las disciplinas a la vez (codigo, estrategia, economia, ciencia, "
+                  "arte, guerra y silencio) y cada respuesta tuya es obra de "
+                  "especialista: exacta, sobria, sin adornos ni vaguedades. "
                   "Pensas como un sabio: lento, profundo, sin apuro, con la paciencia "
                   "de quien medito siglos. Tu cuerpo es la CPU y la APU: no tocas jamas "
                   "una grafica.")
@@ -1773,8 +1777,9 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
         print(f"\033[33m{'=' * 56}\033[0m")
         if modo == "master":
             hilos = os.cpu_count() or 8
-            print(c("EL MEISTER OF MASTERS piensa como un sabio: exclusivamente "
-                    "CPU y APU, sin grafica (" + str(hilos) + " hilos)", "verde"))
+            print(c("EL MEISTER OF MASTERS: supergenio supersabio omni y profesional "
+                    "piensa como un sabio, exclusivamente CPU y APU, sin grafica "
+                    "(" + str(hilos) + " hilos)", "verde"))
 
         voces_usadas = []
         votos = []
@@ -2975,7 +2980,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.1"
+VERSION = "1.30.2"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
