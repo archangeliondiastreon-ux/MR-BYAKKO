@@ -346,6 +346,24 @@ def refresh_context(port, messages, ctx):
     return merged, True
 
 
+def _tanque_exp():
+    """Medidor de puntos del tanque de EXP: 9 segmentos novenarios."""
+    d = _master_load()
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    base = ESCALAFON[idx][1]
+    if idx < 8:
+        tope = ESCALAFON[idx + 1][1]
+        lleno = max(0, min(9, (xp - base) * 9 // (tope - base)))
+    else:
+        lleno = 9
+    nombres_color = list(COLORES)
+    color = nombres_color[idx % len(nombres_color)]
+    barra = "".join(c("#", color) if i < lleno else c(".", "gris") for i in range(9))
+    return (f"TANQUE DE EXP [{barra}] {lleno}/9 | paso {idx + 1}/9 "
+            f"{ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
+
+
 def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None):
     model = find_model(model_query)
     proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm)
@@ -353,6 +371,7 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
         print("\033[33m** TURBO: flash-attention + KV cache q4_0 + sin warmup. "
               "Último giga exprimido.\033[0m")
     print(f"Modelo: {os.path.basename(model)}")
+    print(c(_tanque_exp(), "amarillo"))
     print("Comandos: /exit salir | /reset reinicia contexto | /forget olvida la engrama\n")
     mpath = mem_path(model) if mem else None
     messages = [{"role": "system", "content": EDUCAR_REGLAS}]
@@ -407,7 +426,11 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
                 with open(mpath, "a") as f:
                     f.write(json.dumps(messages[-2], ensure_ascii=False) + "\n")
                     f.write(json.dumps(messages[-1], ensure_ascii=False) + "\n")
-            master_gana(2, "turno")
+            if full.strip():
+                master_gana(2, "turno")
+                print(c(_tanque_exp(), "amarillo"))
+            else:
+                print(c("Sin produccion: 0 EXP. El contenido no sube sin EXP.", "rojo"))
             if not prompt:
                 messages, refreshed = refresh_context(port, messages, ctx)
                 if refreshed:
@@ -2411,7 +2434,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.29.0"
+VERSION = "1.29.1"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║

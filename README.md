@@ -888,3 +888,12 @@ llm poderes                               tu ficha completa
   `llm consejo --modo master` reune las 9 voces con la resonancia ->
   EL MEISTER OF MASTERS dicta el decreto -> XP sube y los numeros
   sagrados vibran -> `llm master` muestra el escalafon novenario.
+
+### El TANQUE DE EXP (1.29.1)
+
+- Adios al medidor de tokens como marcador: el HUD del chat ahora
+  muestra el **TANQUE DE EXP**, una barra de 9 segmentos novenarios
+  (un color por paso del escalafon) con `#` llenos y `.` vacios.
+- El EXP se produce solo con contenido real: cada turno con
+  respuesta produce XP y el tanque sube en vivo; si el modelo no
+  produce nada, **0 EXP y el contenido no sube**.
