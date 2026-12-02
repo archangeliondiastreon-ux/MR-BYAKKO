@@ -1008,3 +1008,23 @@ llm poderes                               tu ficha completa
 - **Arreglado de paso**: el PORTABLE decia "41) Salir" pero el exit
   estaba en la opcion 33 (RED 4D). Ahora RED 4D corre bien y Salir
   es la 42 (con MOTOR HYPER DEPORTIVO como 41).
+
+## TUNING DINAMICO Y PARAMETROS AL MAXIMO (1.30.4)
+
+- **El motor y el CPU ahora son dinamicos**: el MOTOR HYPER DEPORTIVO
+  no usa numeros fijos: calcula el tuning al vuelo con la VRAM, la
+  **RAM disponible** (multiplataforma: /proc/meminfo o
+  GlobalMemoryStatusEx de Windows), los nucleos fisicos y los hilos
+  logicos detectados. Lo imprime todo antes de arrancar.
+- **Parametros al maximo** (en tu laptop, 4070 + RAM libre): contexto
+  **16384**, batch **1024**, ubatch **1024**, **2 slots paralelos**,
+  KV cache **q8_0**, **mlock** (RAM clavada, cero swap), **defrag**
+  del KV cada 10%, flash attention, ngl 999, 16 hilos de generacion
+  y 8 hilos fisicos para el batch. El tope absoluto.
+- **Escalado dinamico**: 8+ GB VRAM = ctx 16384/batch 1024/paralelo 2;
+  6+ GB = 12288/512/2; 4+ GB = 8192/512/1; GPU chica = 4096/256/1;
+  sin GPU escala por RAM libre (12+ GB = ctx 8192 con mlock,
+  8+ GB = 4096, menos = 2048). El mlock solo se activa si hay RAM de
+  sobra: nunca mata tu sistema.
+- **start_server ahora acepta parametros extra**: la base queda igual
+  para todos los comandos; el deportivo inyecta los suyos dinamicos.

@@ -261,12 +261,14 @@ def free_port():
     return port
 
 
-def start_server(model, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+def start_server(model, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None, extra=None):
     if not LLAMA_SERVER:
         sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
                  "llama-server.exe junto a bin/ (modo portable).")
     args = [LLAMA_SERVER, "-m", model, "--host", "127.0.0.1", "--port", str(port),
             "-t", str(threads), "-tb", str(threads), "-c", str(ctx), "--no-webui", "-ngl", str(ngl)]
+    if extra:
+        args += list(extra)
     if turbo:
         args += ["-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--no-warmup"]
     if sm:
@@ -364,9 +366,9 @@ def _tanque_exp():
             f"{ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
 
 
-def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None):
+def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None, extra=None):
     model = find_model(model_query)
-    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm)
+    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm, extra)
     if turbo:
         print("\033[33m** TURBO: flash-attention + KV cache q4_0 + sin warmup. "
               "Último giga exprimido.\033[0m")
@@ -1760,6 +1762,61 @@ def _deportivo_dinamo():
     return None
 
 
+def _deportivo_ram_libre():
+    """RAM disponible en MB, multiplataforma."""
+    try:
+        with open("/proc/meminfo") as f:
+            for linea in f:
+                if linea.startswith("MemAvailable:"):
+                    return int(linea.split()[1]) // 1024
+    except OSError:
+        pass
+    try:
+        import ctypes
+
+        class MEM(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        m = MEM()
+        m.dwLength = ctypes.sizeof(MEM)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return int(m.ullAvailPhys) // (1 << 20)
+    except Exception:
+        return 0
+
+
+def _deportivo_dinamica(vram, ram_libre, fisicos, hilos):
+    """TUNING DINAMICO: calcula los parametros al maximo segun el fierro detectado."""
+    if vram >= 8000:
+        d = {"ctx": 16384, "batch": 1024, "ubatch": 1024, "paralelo": 2,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": True}
+    elif vram >= 6000:
+        d = {"ctx": 12288, "batch": 512, "ubatch": 512, "paralelo": 2,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": True}
+    elif vram >= 4000:
+        d = {"ctx": 8192, "batch": 512, "ubatch": 512, "paralelo": 1,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": False}
+    elif vram > 0:
+        d = {"ctx": 4096, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    elif ram_libre >= 12288:
+        d = {"ctx": 8192, "batch": 512, "ubatch": 512, "paralelo": 1,
+             "kv": "q4_0", "mlock": True, "defrag": False}
+    elif ram_libre >= 8192:
+        d = {"ctx": 4096, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    else:
+        d = {"ctx": 2048, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    d["hilos_gen"] = hilos
+    d["hilos_batch"] = max(fisicos, 1)
+    return d
+
+
 def cmd_deportivo(model_query=None):
     """MOTOR HYPER DEPORTIVO DE ALTO RANGO: la triangula RTX dinamo + CPU musculo + APU conciencia."""
     rango, vram, ram = _deportivo_rango()
@@ -1781,9 +1838,24 @@ def cmd_deportivo(model_query=None):
           (" | instrucciones: " + ", ".join(simd) if simd else ""), "cian"))
     print(c("LA CONCIENCIA (APU Radeon 780M): memoria unificada, presencia constante; "
           "es donde medita EL MEISTER OF MASTERS y la SABIDURIA (solo CPU y APU)", "magenta"))
-    print(c("Sintonia deportiva: ngl 999 (todas las capas en el DINAMO), KV q8_0, "
-            "flash attention, todos los nucleos e hilos, contexto 8192. A fondo.", "cian"))
-    cmd_chat(model_query, None, 512, hilos, 999, 8192, True, None, None, True, None)
+    ram_libre = _deportivo_ram_libre()
+    din = _deportivo_dinamica(vram, ram_libre, fisicos, hilos)
+    print(c("TUNING DINAMICO calculado al vuelo con " + str(ram_libre) + " MB de RAM libre:", "verde"))
+    print(f"  contexto {din['ctx']} | batch {din['batch']} | ubatch {din['ubatch']} | "
+          f"slots paralelos {din['paralelo']} | KV {din['kv']} | mlock {'si' if din['mlock'] else 'no'} | "
+          f"defrag {'si' if din['defrag'] else 'no'}")
+    print(f"  hilos de generacion {din['hilos_gen']} (todos) | hilos de batch {din['hilos_batch']} (fisicos)")
+    print(c("Sintonia deportiva: ngl 999 (todas las capas en el DINAMO), flash attention, "
+            "parametros al maximo segun tu fierro. A fondo.", "cian"))
+    extra = ["-b", str(din["batch"]), "-ub", str(din["ubatch"]),
+             "-np", str(din["paralelo"]), "-ctk", din["kv"], "-ctv", din["kv"]]
+    if din["mlock"]:
+        extra.append("--mlock")
+    else:
+        extra.append("--no-mmap")
+    if din["defrag"]:
+        extra += ["--defrag-thold", "0.1"]
+    cmd_chat(model_query, None, 512, din["hilos_gen"], 999, din["ctx"], True, None, None, True, None, extra)
 
 
 def cmd_hyperstart(model_query=None):
@@ -3084,7 +3156,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.3"
+VERSION = "1.30.4"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
