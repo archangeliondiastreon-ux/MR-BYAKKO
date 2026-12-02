@@ -51,7 +51,8 @@ echo   39) GENIUS API: genera un kit de API local para un modelo
 echo   40) CPU TOTAL: sin grafica, todos los cores e hilos
 echo   41) MOTOR HYPER DEPORTIVO: alto rango, a fondo
 echo   42) FORMATO .NIN: data master del cero al nueve
-echo   43) Salir
+echo   43) AI: el desguace de IAs (Apache y otros)
+echo   44) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -96,7 +97,8 @@ if "%OP%"=="39" set /p NAPI="Nombre del kit> " & bin\llm.cmd geniusapi "%NAPI%"
 if "%OP%"=="40" bin\llm.cmd cpu
 if "%OP%"=="41" bin\llm.cmd deportivo
 if "%OP%"=="42" bin\llm.cmd nin
-if "%OP%"=="43" exit /b 0
+if "%OP%"=="43" bin\llm.cmd ai
+if "%OP%"=="44" exit /b 0
 echo.
 pause
 goto menu

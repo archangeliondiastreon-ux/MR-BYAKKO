@@ -1114,3 +1114,28 @@ llm poderes                               tu ficha completa
 - La ficha ahora muestra las **cinco ramas**: KINESIS 66, MAGIAS 855,
   MASTERIES 667, CIENCIAS 387, TALENTOS 53 — 2.028 powers catalogados
   por rama, cada uno con rareza isekai y escuela novenaria.
+
+## HIPERFUNCIONALIDAD y AI, EL DESGUACE DE IAs (1.31.0)
+
+- **HIPERFUNCIONALIDAD**, la cualidad del pack, ahora declarada con
+  nombre propio en el HYPER OS: cada pieza hace mas de una cosa (el
+  motor sirve, el engrama recuerda, la RED 4D piensa, el tanque mide
+  y el desguace recicla; nada es adorno). Y en el catalogo FANDOM:
+  rama **HYPER: 58 powers** (Hyper Acceleration, Hyper Bouncing, ...):
+  `llm poderes hyper`. Seis ramas en total.
+- **AI: el desguace de IAs** (`llm aipero`, opcion 43 del
+  PORTABLE, boton en la GUI, inventario en `ai/DESGUACE.md`):
+  se desguazan IAs terminadas y se sueldan pedazos en el pack.
+  - **Regla de oro**: Apache/MIT viaja en el zip; AGPL/non-commercial
+    se auto-descarga en la PC del jefe; nada arriba de 30 GB.
+  - **Fierros Apache 2.0**: Mistral (7B/Mixtral/Small), Qwen3,
+    FLUX.1-schnell (el ESTUDIO; dev NO, es non-commercial).
+  - **Fierros MIT**: llama.cpp (el chasis), Whisper (voz, proximo
+    pedazo), Ollama, Cline/Continue, DeepSeek-R1 distill.
+  - **Letra chica**: KoboldCpp AGPL-3.0 (auto-descarga), SDXL
+    OpenRAIL++, Gemma, XTTS CPML (solo taller local).
+  - **9 pedazos ya sueldados**: motor, modelos, bots C#, vision,
+    memoria, pensamiento, interfaz, voz e inventario. Protocolo de
+    5 pasos para desguazar cualquier IA nueva.
+- La ficha de poderes ahora muestra las **seis ramas**: KINESIS 66,
+  MAGIAS 855, MASTERIES 667, CIENCIAS 387, TALENTOS 53, HYPER 58.

@@ -129,6 +129,7 @@ def main():
         ("CPU TOTAL: sin grafica, todos los cores e hilos", lambda: run(["cpu"])),
         ("MOTOR HYPER DEPORTIVO: alto rango, a fondo", lambda: run(["deportivo"])),
         ("FORMATO .NIN: data master del cero al nueve", lambda: run(["nin"])),
+        ("AI: el desguace de IAs (Apache y otros)", lambda: run(["ai"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
