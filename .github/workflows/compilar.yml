@@ -1,0 +1,64 @@
+# La fabrica de LLMPack: compila los C# en un Windows real de GitHub.
+# En cada push: ByakkoBot.exe y Motores.exe quedan como artefactos descargables.
+name: compilar
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Bajar el codigo
+        uses: actions/checkout@v4
+
+      - name: Compilar BYAKKO BOT (bot-cs)
+        shell: cmd
+        run: |
+          cd bot-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:ByakkoBot.exe /r:System.Security.dll ByakkoBot.cs
+
+      - name: Compilar MOTORES (motores-cs)
+        shell: cmd
+        run: |
+          cd motores-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Motores.exe Motores.cs
+
+      - name: Compilar WARDEN (warden-cs)
+        shell: cmd
+        run: |
+          cd warden-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Warden.exe /r:System.Security.dll Warden.cs
+
+      - name: Compilar ENGINE (motor-cs)
+        shell: cmd
+        run: |
+          cd motor-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Engine.exe Engine.cs
+
+      - name: Compilar CAJA (caja-cs)
+        shell: cmd
+        run: |
+          cd caja-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:Caja.exe Caja.cs
+
+      - name: Compilar LAUNCHER (launcher-cs)
+        shell: cmd
+        run: |
+          cd launcher-cs
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:Launcher.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Launcher.cs
+
+      - name: Publicar los exe como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: byakko-exes-windows
+          path: |
+            bot-cs/ByakkoBot.exe
+            motores-cs/Motores.exe
+            warden-cs/Warden.exe
+            motor-cs/Engine.exe
+            caja-cs/Caja.exe
+            launcher-cs/Launcher.exe
+          if-no-files-found: error

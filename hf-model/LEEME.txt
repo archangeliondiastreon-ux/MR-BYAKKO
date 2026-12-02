@@ -1,0 +1,56 @@
+BYAKKO-GAME: tu modelo de Hugging Face
+=======================================
+
+Que es esto
+-----------
+Tu repo de HF con un MoE gamificado que no gasta RAM. La carne es un MoE
+real (30B-A3B, 3B activos por token) con quant UD imatrix, y la piel es la
+persona videojuego (byakko-game.persona.md). Un modelo denso de 7B gasta
+mas RAM activa que este MoE de 35B: ese es el truco.
+
+Pasos en tu PC (10 minutos)
+---------------------------
+
+1. Crear el token de HF (una sola vez):
+   - Entra a https://huggingface.co/settings/tokens
+   - New token -> tipo Write -> copialo
+   - NUNCA lo pegues en un chat. Se usa solo en tu terminal.
+
+2. Instalar la herramienta de subida (una sola vez):
+     pip install -U "huggingface_hub[cli]"
+
+3. Loguearte:
+     hf auth login
+   (ahi pegas el token; queda guardado en tu PC)
+
+4. Crear y subir el repo:
+     cd MR-BYAKKO
+     python hf-model\subir.py TU-USUARIO/byakko-game
+
+5. (Opcional) subir el GGUF pesado con resume:
+     python hf-model\subir.py TU-USUARIO/byakko-game --gguf models\BYAKKO-GAME-Q4_K_M.gguf
+
+   Hugging Face gratis aguanta:
+   - publicos: sin limite practico para contenido ML
+   - privados: 100 GB gratis (con Xet, dedupe incluido)
+   - maximo por archivo: 500 GB
+   tu GGUF de 22.7 GB entra holgado en cualquier modo.
+
+6. Para jugarlo ya mismo (sin subir nada):
+     llm.cmd pull qwen
+     llm.cmd chat qwen --mem --ngl 999 --cpu-moe -c 2048
+   y pega el contenido de byakko-game.persona.md como primer mensaje,
+   o cargalo en el BYAKKO BOT (bot-cs) editando persona.txt.
+
+Espacios en HF que conviene
+---------------------------
+- TU-USUARIO/byakko-game          (este pack, model card + persona + gguf)
+
+Notas
+-----
+- El nombre BYAKKO-GAME es tuyo; el base model (Qwen3-30B-A3B, Apache 2.0)
+  permite redistribuir quants con atribucion.
+- La model card (README.md) ya sale con el tag de base_model para que HF
+  la linkee automaticamente.
+- Si queres que el repo sea privado: en subir.py cambia exist_ok=True
+  linea create_repo, agregando private=True.

@@ -1,0 +1,7 @@
+AI - el desguace de IAs del LLMPack.
+
+Aca se inventan los fierros: que IA se desguaza, con que licencia,
+que pedazo se toma y donde se suelda. Abrir DESGUACE.md.
+
+Protocolo: Apache/MIT viaja en el zip; AGPL/non-commercial se
+auto-descarga en la PC del jefe. Nada arriba de 30 GB.

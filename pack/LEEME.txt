@@ -1,0 +1,53 @@
+LLM PACK — IA local de la familia Mistral, 100% open source.
+
+QUE HAY ADENTRO
+  bin\llm        CLI completa (python, sin dependencias): pull/chat/run/ask/
+                 serve/cloud/boss, engrama persistente y auto-refresh.
+  bin\llm.cmd    Wrapper para cmd de Windows.
+  LICENCIAS.txt  Atribuciones (todo Apache 2.0 / MIT, uso comercial OK).
+
+ARRANQUE RAPIDO (3 comandos)
+  llm presets            veo el catalogo
+  llm pull mixtral       bajo el MoE de Mistral (27 GB, con resume)
+  llm chat mixtral --mem --ngl 999 --cpu-moe -c 2048
+
+  Requiere llama.cpp compilado (ver README.md, seccion Compilar el motor).
+  Con GPU NVIDIA: compila con -DGGML_CUDA=ON.
+
+EL GERENTE
+  llm boss --port 8080
+  Un solo endpoint OpenAI-compat que responde TODAS las llamadas con puesto
+  gerencial y deriva a la nube si el local se cae. Cline/KoboldCpp/lo que sea:
+  base URL http://localhost:8080/v1, model "gerente".
+
+MEMORIA (ENGRAMA)
+  llm chat <modelo> --mem   recuerda todo entre sesiones; cuando el contexto
+  se llena al 70%, resume y sigue ("refresco"). /forget olvida todo.
+
+MODO PORTABLE (pseudo-portable, no instala nada)
+  Doble clic en PORTABLE.cmd y elegí del menú. Todo corre desde esta carpeta,
+  sin PATH, sin registro de Windows, sin instalar: la "base de datos" es
+  portable también — modelos\, mem\ (engrama) y chat-log\ (registro) viven
+  adentro y viajan con la carpeta. Copiá la carpeta a otro lado o a un
+  pendrive y sigue funcionando igual.
+  Motor: si no querés compilar, dejá llama-server.exe (y llama-cli.exe si
+  querés llama-cli) dentro de bin\ y el pack los encuentra solo.
+
+TURBO (último giga)
+  llm chat <modelo> --turbo   activa flash-attention + KV cache cuantizado
+  q4_0 (ahorra ~50% de la RAM/VRAM del contexto) + arranca sin warmup.
+  Combinalo con --ngl 999 --cpu-moe -c 2048 y todos los hilos (-t, ya es
+  el default).
+
+ATAJO SIN COMPILAR (Windows): baja el llama-server oficial precompilado de
+https://github.com/ggml-org/llama.cpp/releases (paquete cuda) y deja
+llama-server.exe y llama-cli.exe junto a bin\ — el pack los encuentra.
+
+GUI COMPACTA
+  Doble clic en PORTABLE.cmd y opcion 8, o directo: pythonw pack\gui.py
+  Ventanita con botones (tkinter, viene con Python): chat, turbo, servidor,
+  boss, IDE y chat web. Cada boton abre su propia consola.
+
+DOCTOR
+  llm doctor   chequeo de salud: motor, GPUs, hilos, modelos, engrama,
+  registro, Ollama. Si algo esta en rojo te dice como arreglarlo.

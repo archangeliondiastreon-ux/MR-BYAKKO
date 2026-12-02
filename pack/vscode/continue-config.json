@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "title": "BYAKKO (local, LLMPack)",
+      "provider": "openai",
+      "model": "mistral-7b-instruct",
+      "apiBase": "http://127.0.0.1:8080/v1",
+      "apiKey": "byakko-local"
+    }
+  ],
+  "tabAutocompleteModel": {
+    "title": "BYAKKO autocomplete",
+    "provider": "openai",
+    "model": "mistral-7b-instruct",
+    "apiBase": "http://127.0.0.1:8080/v1",
+    "apiKey": "byakko-local"
+  }
+}

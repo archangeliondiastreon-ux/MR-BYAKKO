@@ -1,0 +1,5 @@
+bin/__pycache__/
+mem/
+models/
+chat-log/
+__pycache__/

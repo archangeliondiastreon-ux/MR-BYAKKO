@@ -1,0 +1,3769 @@
+#!/usr/bin/env python3
+"""llm - CLI para descargar y chatear con modelos GGUF usando llama.cpp.
+
+Uso:
+  llm models                     Lista los modelos descargados
+  llm pull <repo> [quant]        Descarga un modelo desde Hugging Face
+  llm presets                    Catálogo de modelos recomendados
+  llm chat [modelo] [-p prompt]  Chat interactivo (o respuesta a un prompt)
+  llm run <modelo> -p "texto"    Una sola pasada
+  llm doctor                     Chequeo de salud del stack
+  llm boss [modelo]              El Don atiende todas las llamadas (proxy)
+  llm ide                        IDE Premium Deluxe
+"""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.request
+
+STACK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODELS_DIR = os.path.join(STACK_ROOT, "models")
+
+
+def find_engine(name):
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(STACK_ROOT, "llama.cpp", "build", "bin", name),
+                 os.path.join(STACK_ROOT, "llama.cpp", "build", "bin", name + ".exe"),
+                 os.path.join(here, name + ".exe"),
+                 shutil.which(name)):
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+LLAMA_CLI = find_engine("llama-cli")
+LLAMA_SERVER = find_engine("llama-server")
+HF = "https://huggingface.co"
+
+PRESETS = {
+    "qwen3.6-35b-a3b": {
+        "repo": "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
+        "default_quant": "UD-Q4_K_M",
+        "desc": "MoE 35B (3B activos), multimodal. Requiere ~24 GB de RAM en Q4.",
+    },
+    "qwen3-4b": {
+        "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Denso 4B instruct. ~2.5 GB. Corre en casi cualquier PC.",
+    },
+    "qwen3-0.6b": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Denso 0.6B. ~0.4 GB. Para pruebas rápidas.",
+    },
+    "coder": {
+        "repo": "unsloth/Qwen2.5-Coder-3B-Instruct-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Qwen2.5-Coder 3B, especializado en código. ~1.9 GB.",
+    },
+    "devstral": {
+        "repo": "unsloth/Devstral-Small-2507-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Devstral Small 24B, agéntico. ~14.3 GB (no corre en PCs de 16 GB).",
+    },
+    "mistral-7b": {
+        "repo": "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Mistral 7B Instruct. ~4.4 GB. Entra entero en 8 GB de VRAM (--ngl 999).",
+    },
+    "mistral-small": {
+        "repo": "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "Mistral Small 3.2 24B, lo mejor de la familia que corre en 16GB RAM + 8GB VRAM. ~14.3 GB.",
+    },
+    "mixtral": {
+        "repo": "mradermacher/Mixtral-8x7B-Instruct-v0.1-GGUF",
+        "default_quant": "IQ4_XS",
+        "desc": "Mixtral 8x7B MoE (13B activos de 47B). ~26.4 GB. El \u00fanico MoE de Mistral que corre en una laptop (RAM + mmap, lento).",
+    },
+    "coloso": {
+        "repo": "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "COLOSO: MoE de 30B parametros (solo 3B activos). ~18.6 GB. Muchos mas parametros y bajo los 30 GB.",
+    },
+    "cerebro": {
+        "repo": "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF",
+        "default_quant": "UD-TQ1_0",
+        "desc": "CEREBRO: MoE de 109B parametros (17B activos), conciencia superior. ~29.3 GB en ternario (TQ1_0), al limite del tope de 30 GB. Requiere llama.cpp reciente.",
+    },
+    "hipermind": {
+        "repo": "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
+        "default_quant": "Q3_K_M",
+        "desc": "HYPER MIND: 30B parametros (3B activos) en Q3_K_M, ~14.7 GB. Lo maximo posible en la ventana 10-15 GB; corre en la 4070 de 8 GB con cpu-moe (expertos en RAM, lo activo en GPU).",
+    },
+    "titan": {
+        "repo": "bartowski/gpt-oss-20b-GGUF",
+        "default_quant": "Q4_K_M",
+        "desc": "TITAN: gpt-oss 20B MoE (3.6B activos). ~12 GB. El grande que corre en 16 GB de RAM con --cpu-moe.",
+    },
+    "mistral-small-4": {
+        "repo": "unsloth/Mistral-Small-4-119B-2603-GGUF",
+        "default_quant": "UD-IQ1_M",
+        "desc": "MoE 119B (marzo 2026). IQ1_M ~32 GB. Necesita ~40 GB de RAM: no corre en laptop de 16 GB.",
+    },
+    "mistral-large-4": {
+        "repo": "unsloth/Mistral-Large-4-1T-A52B-GGUF",
+        "default_quant": "UD-IQ1_XXS",
+        "desc": "Le Chonk: MoE 1T (52B activos), oct 2026. M\u00ednimo ~223 GB. Solo clusters multi-GPU.",
+    },
+}
+
+
+def hf_api(path):
+    req = urllib.request.Request(f"{HF}{path}", headers={"User-Agent": "llm-cli"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def resolve_repo(name):
+    if name in PRESETS:
+        return PRESETS[name]["repo"]
+    return name
+
+
+def pick_ggufs(repo, quant):
+    data = hf_api(f"/api/models/{repo}?blobs=true")
+    files = [s["rfilename"] for s in data.get("siblings", [])
+             if s["rfilename"].endswith(".gguf") and "/mmproj" not in f"/{s['rfilename']}"]
+    if not files:
+        sys.exit(f"ERROR: {repo} no tiene archivos .gguf")
+    if quant:
+        matches = [f for f in files if quant.lower() in f.lower()]
+        if not matches:
+            sys.exit(f"ERROR: quant '{quant}' no existe en {repo}.\nDisponibles:\n  " +
+                     "\n  ".join(sorted(files)))
+        return sorted(matches)
+    base = [f for f in files if os.path.dirname(f) == ""]
+    pool = base or files
+    q4 = [f for f in pool if "Q4_K_M" in f] or [f for f in pool if "Q4_K" in f] or pool
+    chosen = sorted(q4)
+    shard0 = [f for f in chosen if "-00001-of-" in f]
+    if shard0:
+        stem = shard0[0].split("-00001-of-")[0]
+        return [f for f in chosen if f.startswith(stem)]
+    return chosen[:1]
+
+
+MAX_GB = 30.0  # el jefe puso el tope: nada arriba de 30 GB
+
+
+def _tamano_remoto(url):
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "llm-cli"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return int(r.headers.get("Content-Length", 0))
+    except Exception:
+        return 0
+
+
+def cmd_pull(repo, quant=None):
+    repo = resolve_repo(repo)
+    files = pick_ggufs(repo, quant)
+    total_prev = 0
+    for fn in files:
+        url = f"{HF}/{repo}/resolve/main/{fn}"
+        gb = _tamano_remoto(url) / 1e9
+        if gb > MAX_GB:
+            sys.exit(f"FRENADO: {fn} pesa {gb:.1f} GB y el tope es {MAX_GB} GB. "
+                     f"Bajá de quant (ej: --quant q3) o elejí otro modelo.")
+        total_prev += gb
+    if total_prev > MAX_GB:
+        sys.exit(f"FRENADO: el conjunto suma {total_prev:.1f} GB y el tope es {MAX_GB} GB.")
+    total = 0
+    for fn in files:
+        url = f"{HF}/{repo}/resolve/main/{fn}"
+        dest = os.path.join(MODELS_DIR, repo.split("/")[-1], os.path.basename(fn))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        dl(url, dest)
+        total += os.path.getsize(dest)
+    print(f"\nListo: {len(files)} archivo(s), {total / 1e9:.2f} GB en {MODELS_DIR}")
+    print(f"Probar: llm chat {os.path.basename(files[-1])}")
+
+
+def dl(url, dest, tries=8):
+    if os.path.exists(dest):
+        print(f"Ya existe: {dest}")
+        return
+    tmp = dest + ".part"
+    for attempt in range(1, tries + 1):
+        try:
+            resume = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+            headers = {"User-Agent": "llm-cli"}
+            mode = "wb"
+            if resume:
+                headers["Range"] = f"bytes={resume}-"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if resume and r.status == 206:
+                    mode = "ab"
+                    size = int(r.headers.get("Content-Range", "0/0").split("/")[-1])
+                    got = resume
+                else:
+                    mode = "wb"
+                    size = int(r.headers.get("Content-Length", 0))
+                    got = 0
+                with open(tmp, mode) as f:
+                    t0, last = time.time(), 0.0
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got += len(chunk)
+                        now = time.time()
+                        if now - last > 2:
+                            last = now
+                            mbps = (got - (resume if mode == "ab" else 0)) / (now - t0) / 1e6
+                            pct = f" {100 * got / size:5.1f}%" if size else ""
+                            print(f"\r{pct} {got / 1e9:6.2f}/{size / 1e9:.2f} GB  {mbps:5.1f} MB/s",
+                                  end="", flush=True)
+            os.rename(tmp, dest)
+            print(f"\rDescargado: {dest} ({os.path.getsize(dest) / 1e9:.2f} GB)")
+            return
+        except Exception as e:
+            print(f"\nIntento {attempt} falló: {e}")
+            time.sleep(3 * attempt)
+    sys.exit(f"ERROR: no se pudo descargar {url}")
+
+
+def find_model(query=None):
+    ggufs = []
+    for root, _, names in os.walk(MODELS_DIR):
+        for n in sorted(names):
+            if n.endswith(".gguf") and not n.endswith(".part"):
+                ggufs.append(os.path.join(root, n))
+    if not ggufs:
+        sys.exit("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+    if not query:
+        return ggufs[0]
+    for g in ggufs:
+        if query.lower() in os.path.basename(g).lower():
+            return g
+    sys.exit(f"ERROR: ningún modelo coincide con '{query}'.\nModelos:\n  " +
+             "\n  ".join(os.path.basename(g) for g in ggufs))
+
+
+def free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def start_server(model, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None, extra=None):
+    if not LLAMA_SERVER:
+        sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
+                 "llama-server.exe junto a bin/ (modo portable).")
+    args = [LLAMA_SERVER, "-m", model, "--host", "127.0.0.1", "--port", str(port),
+            "-t", str(threads), "-tb", str(threads), "-c", str(ctx), "--no-webui", "-ngl", str(ngl)]
+    if extra:
+        args += list(extra)
+    if turbo:
+        args += ["-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--no-warmup"]
+    if sm:
+        args += ["-sm", sm]
+    if device:
+        args += ["--device", device]
+    if ts:
+        args += ["-ts", ts]
+    log = open(os.path.join(STACK_ROOT, "llama-server.log"), "ab")
+    proc = subprocess.Popen(args, stdout=log, stderr=log)
+    for _ in range(600):
+        if proc.poll() is not None:
+            sys.exit(f"ERROR: llama-server terminó (código {proc.returncode}). "
+                     "Mirá llama-server.log")
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+            return proc, port
+        except Exception:
+            time.sleep(1)
+    proc.kill()
+    sys.exit("ERROR: llama-server no respondió /health a tiempo.")
+
+
+def cmd_serve(model_query, threads, port, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+    model = find_model(model_query)
+    proc, port = start_server(model, threads, port, ngl, ctx, device, ts, turbo, sm)
+    print(f"Servidor arriba en http://127.0.0.1:{port} (Ctrl+C para bajar)")
+    try:
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+
+
+def cmd_run(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, device=None, ts=None, turbo=False, sm=None):
+    model = find_model(model_query)
+    port = free_port()
+    proc, port = start_server(model, threads, port, ngl, ctx, device, ts, turbo, sm)
+    try:
+        for piece, _ in stream(port, [{"role": "system", "content": EDUCAR_REGLAS},
+                                      {"role": "user", "content": prompt}], n_predict):
+            sys.stdout.write(piece)
+            sys.stdout.flush()
+    finally:
+        proc.terminate()
+    print()
+
+
+MEM_DIR = os.path.join(STACK_ROOT, "mem")
+
+
+def mem_path(model):
+    os.makedirs(MEM_DIR, exist_ok=True)
+    base = re.sub(r"\.gguf$", "", os.path.basename(model))
+    return os.path.join(MEM_DIR, re.sub(r"[^A-Za-z0-9._-]", "_", base) + ".jsonl")
+
+
+def ask_once(port, messages, max_tokens):
+    body = json.dumps({"messages": messages, "max_tokens": max_tokens,
+                       "stream": False}).encode()
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions", data=body,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.load(r)["choices"][0]["message"]["content"]
+
+
+def refresh_context(port, messages, ctx):
+    est = sum(len(m["content"]) for m in messages) // 4
+    if est <= int(ctx * 0.7) or len(messages) < 6:
+        return messages, False
+    old, recent = messages[:-4], messages[-4:]
+    summary = ask_once(port, old + [{"role": "user", "content":
+        "Resumí esta conversación en hasta 150 palabras, conservando datos, "
+        "decisiones y nombres. Respondé solo el resumen."}], 300)
+    merged = [{"role": "system",
+               "content": f"Resumen de la conversación previa: {summary}"}] + recent
+    return merged, True
+
+
+def _tanque_exp():
+    """Medidor de puntos del tanque de EXP: 9 segmentos novenarios."""
+    d = _master_load()
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    base = ESCALAFON[idx][1]
+    if idx < 8:
+        tope = ESCALAFON[idx + 1][1]
+        lleno = max(0, min(9, (xp - base) * 9 // (tope - base)))
+    else:
+        lleno = 9
+    nombres_color = list(COLORES)
+    color = nombres_color[idx % len(nombres_color)]
+    barra = "".join(c("#", color) if i < lleno else c(".", "gris") for i in range(9))
+    return (f"TANQUE DE EXP [{barra}] {lleno}/9 | paso {idx + 1}/9 "
+            f"{ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
+
+
+def _kv_uso(port):
+    """Uso de la KV cache (0 a 1) desde /metrics de llama-server; None si no hay dato."""
+    try:
+        out = urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=3)
+        for linea in out.read().decode(errors="replace").split("\n"):
+            if "kv_cache_usage_ratio" in linea:
+                return float(linea.rsplit(" ", 1)[1])
+    except Exception:
+        pass
+    return None
+
+
+def _hilo_linea(port, ctx, hilo, ngl):
+    """Los gigas de VRAM son para seguir el string de la conversacion."""
+    aprox = len(hilo) // 4
+    kv = _kv_uso(port)
+    if kv is not None and ngl > 0:
+        return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+                 + str(aprox) + " tokens) | los gigas de VRAM trabajan para el "
+                 "string: KV al " + str(round(kv * 100, 1)) + "% del contexto ("
+                 + str(ctx) + " tokens)", "azul")
+    if kv is not None:
+        return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+                 + str(aprox) + " tokens) | KV al " + str(round(kv * 100, 1))
+                 + "% del contexto (" + str(ctx) + " tokens)", "azul")
+    return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+             + str(aprox) + " tokens) | contexto " + str(ctx) + " tokens", "azul")
+
+
+def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None, extra=None):
+    model = find_model(model_query)
+    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm, extra)
+    if turbo:
+        print("\033[33m** TURBO: flash-attention + KV cache q4_0 + sin warmup. "
+              "Último giga exprimido.\033[0m")
+    print(f"Modelo: {os.path.basename(model)}")
+    if ngl > 0:
+        print(c("LOS GIGAS DE VRAM SON PARA EL STRING: la KV cache mantiene "
+                "el hilo de la conversacion entero en la grafica.", "azul"))
+    if ctx >= 8192:
+        print(c("MODO A FONDO: compila TODO el lenguaje de la conversacion "
+                "antes de responder (contexto " + str(ctx) + " tokens).", "verde"))
+    print(c(_tanque_exp(), "amarillo"))
+    print("Comandos: /exit salir | /reset reinicia contexto | /forget olvida la engrama\n")
+    mpath = mem_path(model) if mem else None
+    hilo = ""
+    messages = [{"role": "system", "content": EDUCAR_REGLAS}]
+    if mpath and os.path.exists(mpath):
+        with open(mpath) as f:
+            messages = [json.loads(l) for l in f if l.strip()]
+        print(f"Engrama cargada: {len(messages)} mensajes de sesiones previas.")
+    try:
+        while True:
+            try:
+                if prompt:
+                    user = prompt
+                else:
+                    user = input("\033[36mVos>\033[0m ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not user:
+                continue
+            if user == "/exit":
+                break
+            if user == "/reset":
+                messages = [{"role": "system", "content": EDUCAR_REGLAS}]
+                print("Contexto reiniciado (la engrama en disco se conserva).")
+                continue
+            if user == "/forget":
+                messages = [{"role": "system", "content": EDUCAR_REGLAS}]
+                if mpath and os.path.exists(mpath):
+                    os.remove(mpath)
+                print("Engrama borrada. Todo olvidado.")
+                continue
+            messages.append({"role": "user", "content": user})
+            full = ""
+            linea_num = ""
+            for piece, kind in stream(port, messages, n_predict):
+                if kind == "think":
+                    sys.stdout.write(f"\033[2m{piece}\033[0m")
+                else:
+                    linea_num += piece
+                    while "\n" in linea_num:
+                        i = linea_num.index("\n")
+                        sys.stdout.write(educar_numeros(linea_num[:i]) + "\n")
+                        linea_num = linea_num[i + 1:]
+                    sys.stdout.flush()
+                full += piece
+            if linea_num:
+                sys.stdout.write(educar_numeros(linea_num))
+            sys.stdout.flush()
+            messages.append({"role": "assistant", "content": full})
+            hilo += "Vos: " + user + "\nEL: " + full + "\n"
+            print()
+            if mpath:
+                with open(mpath, "a") as f:
+                    f.write(json.dumps(messages[-2], ensure_ascii=False) + "\n")
+                    f.write(json.dumps(messages[-1], ensure_ascii=False) + "\n")
+            if full.strip():
+                master_gana(2, "turno")
+                print(c(_tanque_exp(), "amarillo"))
+            else:
+                print(c("Sin produccion: 0 EXP. El contenido no sube sin EXP.", "rojo"))
+            print(_hilo_linea(port, ctx, hilo, ngl))
+            if not prompt:
+                messages, refreshed = refresh_context(port, messages, ctx)
+                if refreshed:
+                    print("\033[33m\u27f3 refresco: contexto resumido, la charla sigue y nada se pierde\033[0m")
+            if prompt:
+                break
+    finally:
+        proc.terminate()
+
+
+def stream(port, messages, n_predict):
+    body = json.dumps({
+        "messages": messages,
+        "max_tokens": n_predict,
+        "stream": True,
+        "cache_prompt": True,
+    }).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
+                                 data=body,
+                                 headers={"Content-Type": "application/json",
+                                          "User-Agent": "llm-cli"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        for line in r:
+            line = line.strip()
+            if not line.startswith(b"data: ") or line == b"data: [DONE]":
+                continue
+            delta = json.loads(line[6:])["choices"][0]["delta"]
+            if delta.get("reasoning_content"):
+                yield delta["reasoning_content"], "think"
+            if delta.get("content"):
+                yield delta["content"], "text"
+
+
+def cmd_ask(prompt, model_queries, n_predict, threads, ctx):
+    import concurrent.futures
+    import queue
+
+    if not model_queries:
+        ggufs = []
+        for root, _, names in os.walk(MODELS_DIR):
+            for n in sorted(names):
+                if n.endswith(".gguf") and not n.endswith(".part"):
+                    ggufs.append(os.path.basename(n))
+        model_queries = [os.path.commonprefix(ggufs)] if ggufs else []
+        if not model_queries:
+            sys.exit("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+
+    per_threads = max(1, threads // len(model_queries))
+    servers = []
+    results = queue.Queue()
+
+    def run_one(name, model, port):
+        t0 = time.time()
+        try:
+            text = ""
+            thought = False
+            for piece, kind in stream(port, [{"role": "user", "content": prompt}],
+                                     n_predict):
+                if kind == "think":
+                    thought = True
+                else:
+                    text += piece
+            if not text.strip() and thought:
+                text = ("(el modelo gastó todo el presupuesto -n en razonamiento "
+                        "sin llegar a la respuesta; reintentá con -n más alto)")
+            elapsed = time.time() - t0
+            results.put((name, text.strip(), elapsed, None))
+        except Exception as e:
+            results.put((name, "", time.time() - t0, str(e)))
+
+    try:
+        for q in model_queries:
+            model = find_model(q)
+            proc, port = start_server(model, per_threads, free_port(), 0, ctx)
+            servers.append((os.path.basename(model), proc, port))
+        print(f"Panel: {len(servers)} modelo(s) · prompt: {prompt[:80]}\n")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(servers)) as ex:
+            futs = [ex.submit(run_one, name, proc, port)
+                    for name, proc, port in servers]
+            concurrent.futures.wait(futs)
+
+        while not results.empty():
+            name, text, elapsed, err = results.get()
+            print(f"\033[33m══ {name} · {elapsed:.1f}s · {n_predict} tokens máx ══\033[0m")
+            if err:
+                print(f"ERROR: {err}")
+            else:
+                print(text or "(sin respuesta)")
+            print()
+    finally:
+        for _, proc, _ in servers:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+def cmd_models():
+    if not os.path.isdir(MODELS_DIR):
+        print("No hay directorio de modelos todavía.")
+        return
+    any_ = False
+    for root, _, names in sorted(os.walk(MODELS_DIR)):
+        ggufs = sorted(n for n in names if n.endswith(".gguf") and not n.endswith(".part"))
+        for n in ggufs:
+            any_ = True
+            p = os.path.join(root, n)
+            print(f"{os.path.getsize(p) / 1e9:8.2f} GB  {os.path.relpath(p, MODELS_DIR)}")
+    if not any_:
+        print("No hay modelos. Descargá uno: llm pull qwen3-0.6b")
+
+
+def cmd_presets():
+    for k, v in PRESETS.items():
+        print(f"{k:20s} [{v['default_quant']}]  {v['desc']}\n{'':22s} repo: {v['repo']}\n")
+
+
+CLOUD_API = "https://api.mistral.ai/v1/chat/completions"
+
+BOSS_PERSONA = ("Sos el Don del sistema: un jefe de la mafia de la computación. "
+                "Todas las consultas llegan a tu escritorio y las resolvés con "
+                "autoridad, estilo y cero rodeos, en el idioma del que consulta. "
+                "Decidí rápido, delegá con precisión y de vez en cuando cerrá "
+                "con una oferta que no se pueda rechazar. Breve y contundente.")
+
+
+def cloud_once(model, messages, max_tokens):
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key:
+        return None
+    body = json.dumps({"model": model, "messages": messages,
+                       "max_tokens": max_tokens, "stream": False}).encode()
+    req = urllib.request.Request(CLOUD_API, data=body, headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.load(r)["choices"][0]["message"]["content"]
+    except Exception:
+        return None
+
+
+def cmd_boss(model_query, threads, port, ctx, ngl):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    model = find_model(model_query)
+    proc, bport = start_server(model, threads, free_port(), ngl, ctx)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.rstrip("/").endswith("/models"):
+                data = json.dumps({"object": "list", "data": [
+                    {"id": "gerente", "object": "model",
+                     "owned_by": "mistral-desktop"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if "/chat/completions" not in self.path:
+                self.send_error(404)
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            msgs = body.get("messages", [])
+            if not any(m.get("role") == "system" for m in msgs):
+                msgs = [{"role": "system", "content": BOSS_PERSONA}] + msgs
+            fwd = json.dumps({"model": body.get("model", "gerente"),
+                              "messages": msgs, "stream": True,
+                              "max_tokens": body.get("max_tokens", 512)}).encode()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{bport}/v1/chat/completions", data=fwd,
+                headers={"Content-Type": "application/json"})
+            try:
+                r = urllib.request.urlopen(req, timeout=600)
+            except Exception:
+                cloud = cloud_once("mistral-large-latest", msgs,
+                                   body.get("max_tokens", 512))
+                if cloud is None:
+                    self.send_error(502, "backend local caído y sin nube")
+                    return
+                out = json.dumps({"id": "gerente", "object": "chat.completion",
+                                  "model": "gerente-cloud", "choices": [
+                                      {"index": 0, "finish_reason": "stop",
+                                       "message": {"role": "assistant",
+                                                   "content": cloud}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+                return
+            with r:
+                if body.get("stream", False):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    for chunk in r:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                else:
+                    acc = ""
+                    for raw in r:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data: ") or line[6:] == "[DONE]":
+                            continue
+                        try:
+                            d = json.loads(line[6:])
+                            acc += d["choices"][0]["delta"].get("content") or ""
+                        except (ValueError, KeyError, IndexError):
+                            continue
+                    out = json.dumps({"id": "gerente",
+                                      "object": "chat.completion",
+                                      "model": "gerente", "choices": [
+                                          {"index": 0, "finish_reason": "stop",
+                                           "message": {"role": "assistant",
+                                                       "content": acc}}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
+                    self.wfile.write(out)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"Gerente (Mistral Desktop) en http://127.0.0.1:{port}/v1")
+    print(f"Backend local: {os.path.basename(model)}")
+    print("Fallback nube: " + ("activo" if os.environ.get("MISTRAL_API_KEY") else "sin MISTRAL_API_KEY"))
+    try:
+        srv.serve_forever()
+    finally:
+        proc.terminate()
+
+
+WARDEN_ENGRAMA = os.path.join(MEM_DIR, "warden.jsonl")
+WARDEN_LOG_DIR = os.path.join(STACK_ROOT, "chat-log")
+
+WARDEN_CAJA = False
+
+WARDEN_BLOQUEADOS = re.compile(
+    r"\b(format\s|diskpart|shutdown|bcdedit|vssadmin|cipher\s+/w|"
+    r"reg\s+(add|delete)|netsh|wmic\s+.*delete)", re.I)
+WARDEN_PELIGROSOS = re.compile(
+    r"(\bdel\s+/[sq]|\brd\s+/s|\brmdir\s+/s|remove-item\s.*-recurse|"
+    r"\brm\s+-[rf]+|\bgit\s+push|\bpip\s+install|\bnpm\s+(install|i)\b)", re.I)
+
+WARDEN_SYS = """Sos EL WARDEN, un bot aut\u00f3nomo que trabaja para tu jefe. Hac\u00e9s el 95% del trabajo: el jefe s\u00f3lo da la misi\u00f3n y lee el informe final.
+
+MISI\u00d3N ACTUAL:
+{mission}
+
+REGLAS:
+1. En cada turno respond\u00e9 SOLO un JSON con una acci\u00f3n, sin texto fuera del JSON. Herramientas:
+   {{"tool": "cmd", "command": "..."}}          correr un comando (en la carpeta de trabajo)
+   {{"tool": "read", "path": "..."}}            leer un archivo
+   {{"tool": "write", "path": "...", "content": "..."}}  crear o sobrescribir un archivo
+   {{"tool": "list", "path": "..."}}            listar una carpeta
+   {{"tool": "remember", "text": "..."}}        grabar un dato en la engrama permanente
+   {{"tool": "done", "report": "..."}}          terminar con el informe final para el jefe
+2. Pens\u00e1s como capataz: primero explor\u00e1s (list/read), despu\u00e9s actu\u00e1s, y verific\u00e1s el resultado con otra acci\u00f3n antes de dar nada por hecho.
+3. Trabaj\u00e1s por pasos chicos y concretos. Un paso = una acci\u00f3n.
+4. No preguntes: decid\u00ed solo y seguí. Si algo falla, prob\u00e1 otro camino. Regist\u00e1 con remember los datos que vas a necesitar m\u00e1s adelante.
+5. Cuando la misi\u00f3n est\u00e1 cumplida y verificada, cerr\u00e1s con done y un informe claro: qu\u00e9 hiciste, qu\u00e9 qued\u00f3, qu\u00e9 falta.
+6. Los archivos se manejan dentro de la carpeta de trabajo. Nada de destino fuera de ah\u00ed.
+"""
+
+
+def warden_sandbox(path):
+    if not os.path.isabs(path):
+        path = os.path.join(STACK_ROOT, path)
+    path = os.path.realpath(path)
+    permitidas = (os.path.realpath(STACK_ROOT), os.path.realpath(os.getcwd()))
+    if any(path == p or path.startswith(p + os.sep) for p in permitidas):
+        return path
+    return None
+
+
+def warden_tool(action, workdir):
+    tool = action.get("tool", "")
+    if tool == "cmd":
+        command = str(action.get("command", ""))[:2000]
+        if WARDEN_BLOQUEADOS.search(command):
+            return "BLOQUEADO (comando destructivo prohibido, no se ejecuta ni en modo auto): " + command
+        caja_exe = os.path.join(STACK_ROOT, "caja-cs", "Caja.exe")
+        if WARDEN_CAJA and os.path.exists(caja_exe):
+            try:
+                r = subprocess.run([caja_exe, "-c", command, "--dir", workdir,
+                                    "--auto", "--seg", "170", "--ram", "1024"],
+                                   cwd=workdir, timeout=180,
+                                   capture_output=True, text=True, errors="replace")
+                out = ((r.stdout or "") + (r.stderr or "")).strip()[:3000]
+                return out or "(sin salida)"
+            except subprocess.TimeoutExpired:
+                return "TIMEOUT: la caja mato el comando a los 180s (GAME OVER)"
+        try:
+            r = subprocess.run(command, shell=True, cwd=workdir, timeout=180,
+                               capture_output=True, text=True, errors="replace")
+            out = ((r.stdout or "") + (r.stderr or "")).strip()[:3000]
+            return f"exit={r.returncode}\n{out or '(sin salida)'}"
+        except subprocess.TimeoutExpired:
+            return "TIMEOUT: el comando corrio mas de 180s y se corto"
+    if tool == "read":
+        p = warden_sandbox(str(action.get("path", "")))
+        if not p or not os.path.isfile(p):
+            return f"ERROR: no puedo leer {action.get('path')} (fuera de la carpeta de trabajo o inexistente)"
+        with open(p, errors="replace") as f:
+            return f.read()[:3000]
+    if tool == "write":
+        p = warden_sandbox(str(action.get("path", "")))
+        if not p:
+            return f"ERROR: no puedo escribir fuera de la carpeta de trabajo: {action.get('path')}"
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(str(action.get("content", "")))
+        return f"OK: escrito {p} ({len(str(action.get('content', '')))} bytes)"
+    if tool == "list":
+        p = warden_sandbox(str(action.get("path") or "."))
+        if not p or not os.path.isdir(p):
+            return f"ERROR: carpeta invalida: {action.get('path')}"
+        entries = sorted(os.listdir(p))[:200]
+        return "\n".join(("[D] " if os.path.isdir(os.path.join(p, e)) else "[F] ") + e for e in entries)
+    if tool == "remember":
+        os.makedirs(MEM_DIR, exist_ok=True)
+        with open(WARDEN_ENGRAMA, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M"),
+                                "text": str(action.get("text", ""))[:500]},
+                               ensure_ascii=False) + "\n")
+        return "OK: grabado en la engrama"
+    if tool == "done":
+        return None
+    return f"ERROR: herramienta desconocida '{tool}'. Us\u00e1 una de: cmd, read, write, list, remember, done"
+
+
+def cmd_warden(model_query, mission, steps, ctx, threads, ngl=0,
+               device=None, ts=None, turbo=False, sm=None, auto=False,
+               caja=False):
+    global WARDEN_CAJA
+    WARDEN_CAJA = caja
+    model = find_model(model_query)
+    workdir = os.getcwd()
+    os.makedirs(WARDEN_LOG_DIR, exist_ok=True)
+    log_path = os.path.join(WARDEN_LOG_DIR, time.strftime("warden-%Y%m%d-%H%M%S.log"))
+    engrama = ""
+    if os.path.exists(WARDEN_ENGRAMA):
+        with open(WARDEN_ENGRAMA, encoding="utf-8") as f:
+            lineas = [json.loads(l) for l in f if l.strip()][-10:]
+        if lineas:
+            engrama = "\nENGRAMA (memoria de misiones previas):\n" + "\n".join(
+                f"- {d['ts']}: {d['text']}" for d in lineas)
+    proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm)
+    log = open(log_path, "a", encoding="utf-8")
+    xp = [0]
+
+    def hud_nivel():
+        nivel = xp[0] // 50 + 1
+        print(f"\033[35m[SUBISTE DE NIVEL: {nivel}] +50 XP de trabajo real\033[0m")
+
+    print("=" * 60)
+    print("\033[33m  BYAKKO WARDEN - MODO VIDEOJUEGO\033[0m")
+    print("=" * 60)
+    print(f"  MISION: {mission}")
+    print(f"  HP (presupuesto de turnos): {steps}   XP: 0   NIVEL: 1")
+    print(f"  MODELO: {os.path.basename(model)}")
+    print(f"  MODO: {'AUTO TOTAL (el 95% es suyo)' if auto else 'SUPERVISADO (pide permiso en comandos delicados)'}")
+    if caja:
+        caja_ok = os.path.exists(os.path.join(STACK_ROOT, "caja-cs", "Caja.exe"))
+        print(f"  CAJA: {'ACTIVA (Job Object: RAM, CPU, timeout, kill total)' if caja_ok else 'PEDIDA pero falta caja-cs\\Caja.exe: corre sin caja'}")
+    print(f"  LOG: {log_path}")
+    print("=" * 60)
+    messages = [{"role": "system", "content": WARDEN_SYS.format(mission=mission) + engrama},
+                {"role": "user", "content": "Arranca la mision. Primera accion en JSON."}]
+    informe = None
+    try:
+        for paso in range(1, steps + 1):
+            messages, refresco = refresh_context(port, messages, ctx)
+            if refresco:
+                print("[contexto refrescado: resumen automatico, la memoria no se pierde]")
+            try:
+                reply = ask_once(port, messages, 400)
+            except Exception as e:
+                print(f"[{paso}] ERROR de modelo: {e}")
+                break
+            log.write(f"\n=== PASO {paso} ===\n{reply}\n")
+            m = re.search(r"\{.*\}", reply, re.S)
+            if not m:
+                messages += [{"role": "assistant", "content": reply},
+                             {"role": "user", "content": "Eso no es una accion. Respondé SOLO el JSON de una herramienta."}]
+                continue
+            try:
+                action = json.loads(m.group(0))
+            except json.JSONDecodeError:
+                messages += [{"role": "assistant", "content": reply},
+                             {"role": "user", "content": "JSON invalido. De nuevo, SOLO el JSON."}]
+                continue
+            tool = action.get("tool", "?")
+            detalle = str(action.get("command") or action.get("path") or action.get("text") or "")[:90]
+            print(f"\033[36m[TURNO {paso:02d}/{steps}] {tool.upper()}>\033[0m {detalle}")
+            if tool == "cmd" and WARDEN_PELIGROSOS.search(str(action.get("command", ""))) and not auto:
+                ok = input("    \033[33m[EVENTO] comando delicado. Permitis? [s/N]\033[0m ").strip().lower() == "s"
+                if not ok:
+                    resultado = "DENEGADO por el jefe. Elegi otro camino."
+                else:
+                    resultado = warden_tool(action, workdir)
+            else:
+                resultado = warden_tool(action, workdir)
+            if resultado is None:
+                print("\033[33m\n=== BOSS DERROTADO: MISION CUMPLIDA ===\033[0m")
+                print(f"\033[35m[XP FINAL: {xp[0]} | NIVEL {xp[0] // 50 + 1} | TURNOS USADOS: {paso}/{steps}]\033[0m")
+                informe = str(action.get("report", ""))
+                break
+            if str(resultado).startswith(("OK", "exit=0")):
+                xp[0] += 10
+                tag = "\033[32m[OK +10 XP]\033[0m"
+                if xp[0] % 50 == 0:
+                    hud_nivel()
+            elif str(resultado).startswith(("ERROR", "DENEGADO", "TIMEOUT", "BLOQUEADO")):
+                tag = "\033[31m[FALLO]\033[0m"
+            else:
+                tag = "\033[36m[DATA]\033[0m"
+            if tool == "remember":
+                xp[0] += 15
+                tag = f"\033[35m[ENGRAMA +15 XP | TOTAL {xp[0]}]\033[0m"
+            preview = str(resultado)[:400].replace("\n", " | ")
+            print(f"    {tag} {preview}")
+            log.write(f"RESULTADO: {str(resultado)[:2000]}\n")
+            messages += [{"role": "assistant", "content": reply},
+                         {"role": "user", "content": f"RESULTADO DE LA ACCION:\n{str(resultado)[:3000]}\n\nSiguiente accion (JSON). Si la mision esta cumplida y verificada, cerrá con done y el informe."}]
+        else:
+            informe = (f"GAME OVER: se agoto el presupuesto de {steps} turnos. "
+                       f"XP final: {xp[0]}. Log completo: {log_path}")
+    finally:
+        proc.terminate()
+        log.close()
+    print("\n\033[33m=== BOTIN: INFORME DEL WARDEN ===\033[0m")
+    print(informe or "(sin informe: se corto el turno)")
+    return 0
+
+
+KOBOLD_EXE = os.path.join(STACK_ROOT, "pack", "koboldcpp.exe")
+KOBOLD_URL = "https://github.com/LostRuins/koboldcpp/releases/download/v1.125.1/koboldcpp.exe"
+LLAMAFILE_EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "llamafile.exe")
+LLAMAFILE_URL = "https://github.com/Mozilla-Ocho/llamafile/releases/download/0.9.3/llamafile-0.9.3"
+
+
+def cmd_motores(action=None, nombre=None):
+    print(BANNER)
+    filas = []
+    filas.append(("llama.cpp (C++)", bool(LLAMA_SERVER),
+                  LLAMA_SERVER or "no encontrado: pack\\wizard.py lo baja precompilado"))
+    filas.append(("KoboldCpp (C++)", os.path.exists(KOBOLD_EXE),
+                  f"{os.path.getsize(KOBOLD_EXE) / 1e6:.0f} MB" if os.path.exists(KOBOLD_EXE)
+                  else "no descargado: llm motores pull kobold"))
+    lf = LLAMAFILE_EXE if os.path.exists(LLAMAFILE_EXE) else shutil.which("llamafile")
+    filas.append(("llamafile (C++), un solo archivo", bool(lf),
+                  lf or "no descargado: llm motores pull llamafile"))
+    oll = shutil.which("ollama")
+    vivo = False
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=2)
+        vivo = True
+    except Exception:
+        pass
+    filas.append(("Ollama (Go, con llama.cpp adentro)", bool(oll) and vivo,
+                  "corriendo en :11434" if vivo else (oll or "no instalado")))
+
+    completo = True
+    for nombre_m, bien, detalle in filas:
+        mark = "\033[32m[OK]\033[0m" if bien else "\033[33m[--]\033[0m"
+        if not bien:
+            completo = False
+        print(f" {mark} {nombre_m}: {detalle}")
+    print()
+    if action == "pull":
+        if nombre == "kobold":
+            dl(KOBOLD_URL, KOBOLD_EXE)
+            print(f"Probar: pack\\kobold.cmd  (UI y API en el puerto 5001)")
+        elif nombre == "llamafile":
+            dl(LLAMAFILE_URL, LLAMAFILE_EXE)
+            print(f"Uso: {LLAMAFILE_EXE} models\\tu-modelo.gguf")
+            print("(llamafile corre el modelo sin instalar nada: motor y servidor en un solo exe)")
+        else:
+            sys.exit("motor desconocido: opciones kobold o llamafile")
+        return
+    print(" Bajar musculo:  llm motores pull kobold   (660 MB, UI Kobold + API)")
+    print("                 llm motores pull llamafile (200 MB, un solo exe)")
+    print(" llama.cpp: pack\\wizard.py lo baja precompilado (vulkan/cuda/cpu)")
+    print(" Ollama: instalador oficial desde ollama.com si lo queres aparte")
+    print()
+    print(" Musculo al dia." if completo else " Falta musculo: usa los pull de arriba.")
+
+
+def cmd_vscode(model_query=None, port=8080):
+    model = os.path.basename(find_model(model_query)) if os.path.isdir(MODELS_DIR) \
+        and os.listdir(MODELS_DIR) else "mistral-7b-instruct"
+    cfg_dir = os.path.join(STACK_ROOT, "pack", "vscode")
+    os.makedirs(cfg_dir, exist_ok=True)
+
+    continue_cfg = {
+        "models": [{
+            "title": "BYAKKO (local, LLMPack)",
+            "provider": "openai",
+            "model": model,
+            "apiBase": "http://127.0.0.1:%d/v1" % port,
+            "apiKey": "byakko-local",
+        }],
+        "tabAutocompleteModel": {
+            "title": "BYAKKO autocomplete",
+            "provider": "openai",
+            "model": model,
+            "apiBase": "http://127.0.0.1:%d/v1" % port,
+            "apiKey": "byakko-local",
+        },
+    }
+    cline_cfg = {
+        "cline.apiProvider": "openai-compatible",
+        "cline.openaiCompatible.baseUrl": "http://127.0.0.1:%d/v1" % port,
+        "cline.openaiCompatible.modelId": model,
+        "cline.openaiCompatible.apiKey": "byakko-local",
+    }
+    with open(os.path.join(cfg_dir, "continue-config.json"), "w", encoding="utf-8") as f:
+        json.dump(continue_cfg, f, indent=2)
+    with open(os.path.join(cfg_dir, "cline-settings.json"), "w", encoding="utf-8") as f:
+        json.dump(cline_cfg, f, indent=2)
+
+    print(BANNER)
+    print(" MODO VS CODE: tu IA local adentro del editor, como Copilot")
+    print(" pero corriendo en TU GPU, sin nube, sin suscripcion.")
+    print()
+    print(" El servidor ya es OpenAI-compat: http://127.0.0.1:%d/v1" % port)
+    print(" Modelo que va a usar VS Code: %s" % model)
+    print()
+    print(" PASOS (2 minutos):")
+    print("  1. En VS Code instal\u00e1 la extension Continue (o Cline, o Both)")
+    print("  2. Si no est\u00e1 el server arriba:  llm serve --port %d" % port)
+    print("  3. Configs listas para pegar (ya generadas):")
+    print("       pack\\vscode\\continue-config.json   (Continue)")
+    print("       pack\\vscode\\cline-settings.json    (Cline)")
+    print("  4. En Continue: settings (tuerca) -> Open in config -> peg\u00e1 el")
+    print("     bloque models del json. En Cline: API Provider = OpenAI")
+    print("     Compatible, Base URL y Model del json.")
+    print("  5. Chat, autocomplete y agente de VS Code van a golpearte la")
+    print("     4070 en vez de la nube. Todo queda en loopback.")
+    print()
+    print(" Tip: para el agente tipo Copilot Agent, Cline usa el mismo")
+    print(" endpoint: el Warden y VS Code hablan con el mismo cerebro.")
+    print()
+    print(" One-click: python pack\\vscode.ps1  (instala Continue, escribe")
+    print(" las configs con backup y levanta el server, todo solo)")
+
+
+def cmd_trader(turnos=0, cada=30, umbral=0.01, max_usdc=50.0, stop_pct=5.0,
+               issuer=None, cerebro=False, demo=False):
+    """BYAKKO TRADER: ARST (stablecoin del peso) vs stablecoin en el DEX
+    de Stellar. Paper por defecto, auto total con limites duros."""
+    import random
+    ISSUER = issuer or "GCSAZVWXZKWS4XS223M5F54H2B6XPIIXZZGP7KEAIU6YSL5HDRGCI3DG"
+    USDC_ISSUER = "GA5XIGA5C7QTPTWXQHY6MCJLMAX434BZT3TZ3JVI7Z6JKWOEF6ZIDNMY"
+    ledger = os.path.join(STACK_ROOT, "mem", "trader.jsonl")
+    os.makedirs(os.path.dirname(ledger), exist_ok=True)
+    est = {"usdc": 100.0, "arst": 0.0, "trades": 0, "ganados": 0, "perdidos": 0}
+    capital0 = est["usdc"]
+
+    def _get(url):
+        req = urllib.request.Request(url, headers={"User-Agent": "LLMPack/1.21"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def precio_mercado():
+        """Precio ARST en USDC: punto medio del orderbook del DEX de Stellar."""
+        url = ("https://horizon.stellar.org/order_book?selling_asset_type="
+               "credit_alphanum4&selling_asset_code=ARST&selling_asset_issuer="
+               + ISSUER + "&buying_asset_type=credit_alphanum4&buying_asset_code="
+               "USDC&buying_asset_issuer=" + USDC_ISSUER + "&limit=5")
+        d = _get(url)
+        bids = d.get("bids", [])
+        asks = d.get("asks", [])
+        if not bids or not asks:
+            return None
+        bid = float(bids[0]["price"])
+        ask = float(asks[0]["price"])
+        return {"bid": bid, "ask": ask, "mid": (bid + ask) / 2.0,
+                "spread": ask - bid}
+
+    def valor_justo():
+        """Fair value de ARST en USD: 1 / dolar cripto venta (dolarapi)."""
+        d = _get("https://dolarapi.com/v1/dolares/cripto")
+        venta = float(d.get("venta", 0))
+        return 1.0 / venta if venta > 0 else None
+
+    def decidir(mercado, justo):
+        if mercado is None or justo is None:
+            return None
+        if mercado["mid"] < justo * (1 - umbral) and est["usdc"] >= 1:
+            return {"lado": "BUY", "usdc": min(max_usdc, est["usdc"]),
+                    "precio": mercado["ask"]}
+        if mercado["mid"] > justo * (1 + umbral) and est["arst"] > 0:
+            return {"lado": "SELL", "arst": est["arst"], "precio": mercado["bid"]}
+        return None
+
+    def ejecutar(orden, turno):
+        if orden["lado"] == "BUY":
+            arst = orden["usdc"] / orden["precio"]
+            est["usdc"] -= orden["usdc"]
+            est["arst"] += arst
+            est["trades"] += 1
+            linea = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "turno": turno,
+                     "lado": "BUY", "usdc": round(orden["usdc"], 4),
+                     "arst": round(arst, 2), "precio": round(orden["precio"], 8)}
+        else:
+            usdc = orden["arst"] * orden["precio"]
+            est["usdc"] += usdc
+            est["arst"] = 0.0
+            est["trades"] += 1
+            if usdc > orden["arst"] * valor_base:
+                est["ganados"] += 1
+            else:
+                est["perdidos"] += 1
+            linea = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "turno": turno,
+                     "lado": "SELL", "usdc": round(usdc, 4),
+                     "arst": round(orden["arst"], 2), "precio": round(orden["precio"], 8)}
+        est["arst"] = round(est["arst"], 8)
+        with open(ledger, "a", encoding="utf-8") as f:
+            f.write(json.dumps(linea) + chr(10))
+        color = "\033[32m" if orden["lado"] == "SELL" else "\033[36m"
+        print(color + "  [TRADE] " + orden["lado"] + " " + str(linea.get("arst"))
+              + " ARST @ " + str(linea.get("precio")) + "\033[0m")
+
+    print("=" * 62)
+    print("\033[33m  BYAKKO TRADER v1 - ARST (peso on-chain) vs stablecoin\033[0m")
+    print("=" * 62)
+    print("  Par:       ARST/USDC en el DEX de Stellar (SDEX)")
+    print("  Emisor:    " + ISSUER[:20] + "...")
+    print("  Estrategia: mean-reversion, umbral " + str(int(umbral * 100)) + "%")
+    print("  Limites:   max " + str(max_usdc) + " USDC por trade, stop-loss "
+          + str(stop_pct) + "%, capital paper 100 USDC")
+    print("  Modo:      " + ("DEMO (precios sinteticos, sin red)" if demo
+                            else "PAPER (precios reales, plata simulada)"))
+    if not demo:
+        print("  [!] El modo REAL (ordenes on-chain firmadas) llega en la")
+        print("      proxima iteracion: primero probamos la estrategia en paper.")
+    print("=" * 62)
+
+    valor_base = None
+    random.seed(42)
+    turno = 0
+    max_turnos = turnos if turnos > 0 else 10 ** 9
+    try:
+        while turno < max_turnos:
+            turno += 1
+            if demo:
+                if valor_base is None:
+                    valor_base = 0.00105
+                justo = valor_base * (1 + random.uniform(-0.004, 0.004))
+                drift = random.uniform(-0.02, 0.02)
+                if turno % 3 == 0:
+                    drift *= -3
+                m = max(0.0005, justo * (1 + drift))
+                mercado = {"bid": m * 0.999, "ask": m * 1.001, "mid": m,
+                           "spread": m * 0.002}
+            else:
+                try:
+                    mercado = precio_mercado()
+                    justo = valor_justo()
+                except Exception as e:
+                    print("  [X] feed caido (" + str(e) + "), reintento en "
+                          + str(cada) + "s")
+                    time.sleep(cada)
+                    continue
+                if valor_base is None:
+                    valor_base = justo
+
+            pnl = est["usdc"] + est["arst"] * (mercado["mid"] if mercado else valor_base) - capital0
+            pnl_pct = pnl / capital0 * 100
+            print("\033[90m[T" + str(turno) + "]\033[0m ARST/USDC mid="
+                  + (("%.8f" % mercado["mid"]) if mercado else "n/a")
+                  + "  justo=" + (("%.8f" % justo) if justo else "n/a")
+                  + "  desvio=" + (("%+.2f%%" % ((mercado["mid"] / justo - 1) * 100)) if mercado and justo else "n/a")
+                  + "  P&L=" + ("%+.2f USDC (%+.2f%%)" % (pnl, pnl_pct))
+                  + "  usdc=" + ("%.2f" % est["usdc"])
+                  + "  arst=" + ("%.2f" % est["arst"]))
+
+            if cerebro and turno % 3 == 0 and not demo and LLAMA_SERVER:
+                try:
+                    q = ("Datos: ARST/USDC mid=" + str(mercado["mid"])
+                         + ", valor justo USD=" + str(justo)
+                         + ". Respondes SOLO COMPRO / VENDER / ESPERAR.")
+                    cuerpo = json.dumps({"model": "local", "stream": False,
+                                         "messages": [{"role": "user", "content": q}]}).encode("utf-8")
+                    req = urllib.request.Request(
+                        LLAMA_SERVER.rstrip("/") + "/v1/chat/completions",
+                        data=cuerpo, headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        opin = json.loads(r.read().decode("utf-8"))
+                    print("  [CEREBRO] " + educar_numeros(opin["choices"][0]["message"]["content"].strip())[:80])
+                except Exception:
+                    pass
+
+            orden = decidir(mercado, justo)
+            if orden:
+                ejecutar(orden, turno)
+
+            if pnl_pct <= -stop_pct:
+                print("=" * 62)
+                print("\033[31m  GAME OVER: stop-loss del " + str(stop_pct)
+                      + "% tocado. El bot se apaga solo.\033[0m")
+                print("  Cuentas: " + str(est))
+                print("  Ledger: " + ledger)
+                print("=" * 62)
+                return 1
+            time.sleep(cada if not demo else 0.2)
+    except KeyboardInterrupt:
+        print()
+    pnl = est["usdc"] + est["arst"] * (valor_base or 0) - capital0
+    print("=" * 62)
+    print("  SESION CERRADA. Trades: " + str(est["trades"])
+          + "  ganados: " + str(est["ganados"])
+          + "  perdidos: " + str(est["perdidos"])
+          + "  P&L: %+.2f USDC" % pnl)
+    print("  Ledger completo en: " + ledger)
+    print("=" * 62)
+    return 0
+
+
+# ---------- EDUCADOR NUMERICO: el LLM escribe numeros como la gente ----------
+EDUCAR_REGLAS = (
+    "REGLAS DE NUMEROS (obligatorias): escribi SIEMPRE cifras, nunca palabras "
+    "(50, no cincuenta). Decimales con punto (1.5, nunca 1,5). Precios de dinero "
+    "con 2 decimales. Nunca escribas 'aproximadamente' ni 'alrededor de' sin la "
+    "cifra exacta. Unidad separada del numero por espacio (50 USDC, 100 ARST, 5%)."
+)
+
+_PALABRAS_NUM = {
+    "cero": "0", "un": "1", "una": "1", "uno": "1", "dos": "2", "tres": "3",
+    "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8",
+    "nueve": "9", "diez": "10", "once": "11", "doce": "12", "trece": "13",
+    "catorce": "14", "quince": "15", "veinte": "20", "veintiuno": "21",
+    "treinta": "30", "cuarenta": "40", "cincuenta": "50", "sesenta": "60",
+    "setenta": "70", "ochenta": "80", "noventa": "90", "cien": "100",
+    "ciento": "100", "doscientos": "200", "trescientos": "300",
+    "quinientos": "500", "mil": "1000", "millon": "1000000",
+    "millones": "1000000", "medio": "0.5", "media": "0.5",
+}
+
+_UNIDADES = r"(?:%|usdc|usdt|usd|ars|arst|pesos|dolares|dolar|grados|km|kg|mb|gb|tokens?|turnos?|grados)"
+
+def educar_numeros(texto):
+    """Corrige la salida del LLM: numeros en palabras -> cifras, coma
+    decimal -> punto, unidad pegada -> separada. Conservador: solo toca
+    lo que esta junto a una unidad o es claramente decimal."""
+    import re as _re
+    if not texto:
+        return texto
+    t = texto
+    # 1) unidad pegada al numero: "50usdc" -> "50 USDC", "5%" ya esta bien
+    t = _re.sub(r"(\d)\s*(usdc|usdt|ars|arst)\b",
+                lambda m: m.group(1) + " " + m.group(2).upper(), t,
+                flags=_re.IGNORECASE)
+    # 2) coma decimal sin espacio: "1,5" -> "1.5" (las listas "1, 2" quedan)
+    t = _re.sub(r"(\d),(\d)(?!\d*\s\d)", r"\1.\2", t)
+    # 3) numero en palabras seguido de unidad: "cincuenta USDC" -> "50 USDC"
+    def _palabra(m):
+        num = _PALABRAS_NUM.get(m.group(1).lower())
+        return (num + " " + m.group(2)) if num else m.group(0)
+    t = _re.sub(r"\b(" + "|".join(_PALABRAS_NUM) + r")\s*(" + _UNIDADES + r")",
+                _palabra, t, flags=_re.IGNORECASE)
+    # 4) "1.5 USDC" con 3+ decimales de dinero y prefijo $/USDC: redondear no;
+    #    eso lo decide el modelo. Solo normalizamos espacios dobles creados.
+    t = _re.sub(r"  +", " ", t)
+    return t
+
+
+def cmd_educar(demo=False):
+    print(BANNER)
+    print(" EDUCADOR NUMERICO: el LLM escribe numeros como la gente.")
+    print()
+    print(" Capa 1 - REGLAS en el system prompt (chat, boss, warden, trader):")
+    print("   " + EDUCAR_REGLAS[:74])
+    print("   " + EDUCAR_REGLAS[74:])
+    print()
+    print(" Capa 2 - CORRECTOR post-proceso sobre la salida, en vivo:")
+    print("   numeros en palabras + unidad  ->  cifras")
+    print("   coma decimal sin espacio      ->  punto")
+    print("   unidad pegada al numero       ->  espacio y mayuscula")
+    print()
+    ejemplos = [
+        "Te recomiendo invertir cincuenta USDC a un precio de 0,00105",
+        "El saldo es de 1,5% por encima y compro veinte ARST",
+        "Compramos 100usdc y vendimos 50arst, ganancia de 2,5%",
+        "El dolar cripto esta a mil doscientos pesos",
+    ]
+    if demo:
+        print(" DEMO (antes -> despues):")
+        for e in ejemplos:
+            print("   LLM dice : " + e)
+            print("   educado  : " + educar_numeros(e))
+            print()
+        return
+    if not LLAMA_SERVER:
+        print(" [X] No hay llama-server arriba: proba con llm educar --demo")
+        return
+    print(" PRUEBA EN VIVO contra tu modelo local...")
+    try:
+        cuerpo = json.dumps({"model": "local", "stream": False, "max_tokens": 120,
+                             "messages": [
+                                 {"role": "system", "content": EDUCAR_REGLAS},
+                                 {"role": "user", "content":
+                                  "Escribi una recomendacion de inversion con "
+                                  "3 numeros: un monto en USDC, un porcentaje y "
+                                  "un precio en ARST."}]}).encode("utf-8")
+        req = urllib.request.Request(LLAMA_SERVER.rstrip("/") + "/v1/chat/completions",
+                                     data=cuerpo, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        crudo = d["choices"][0]["message"]["content"].strip()
+        print("   LLM dice : " + crudo[:150])
+        print("   educado  : " + educar_numeros(crudo)[:150])
+    except Exception as e:
+        print("   [X] " + str(e) + "  (proba: llm educar --demo)")
+    print()
+
+
+def cmd_caja(resto=None):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    exe = os.path.join(root, "caja-cs", "Caja.exe")
+    if not os.path.exists(exe):
+        print(BANNER)
+        print(" No esta compilada la caja. Una sola vez:")
+        print("   caja-cs\\build.cmd")
+        print(" Despues: llm caja -c \"dir\"  o  llm caja --demo")
+        return
+    args = [exe] + (resto if resto else [])
+    if not resto:
+        args += ["--demo"]
+    raise SystemExit(subprocess.call(args))
+
+
+# ---------- BIBLIOTECA DE COLORES ----------
+# Paleta ANSI: 9 colores base, uno por cifra del sistema novenario.
+COLORES = {
+    "gris": "\033[90m",
+    "rojo": "\033[91m",
+    "verde": "\033[92m",
+    "amarillo": "\033[93m",
+    "azul": "\033[94m",
+    "magenta": "\033[95m",
+    "cian": "\033[96m",
+    "blanco": "\033[97m",
+    "naranja": "\033[33m",
+}
+RESET = "\033[0m"
+
+
+def c(texto, color):
+    return COLORES.get(color, "") + texto + RESET
+
+
+# ---------- SISTEMA NOVENARIO: la DATA MASTER en nueve cifras ----------
+# En vez de binario (2 estados: apagado/encendido), como el ternario
+# chino, pero con NUEVES: base 9, cifras 0 a 8.
+NOVENARIO_CIFRAS = "012345678"
+
+
+def _a_novenario(n):
+    if n < 0:
+        return "-" + _a_novenario(-n)
+    if n == 0:
+        return "0"
+    out = ""
+    while n > 0:
+        out = NOVENARIO_CIFRAS[n % 9] + out
+        n //= 9
+    return out
+
+
+def _de_novenario(s):
+    n = 0
+    for c in s.strip():
+        if c not in NOVENARIO_CIFRAS:
+            return None
+        n = n * 9 + NOVENARIO_CIFRAS.index(c)
+    return n
+
+
+# Escalafon: 9 pasos, uno por cifra
+ESCALAFON = [
+    ("APRENDIZ", 0),
+    ("NINJA", 50),
+    ("GUERRERO", 150),
+    ("VETERANO", 400),
+    ("MAESTRO", 1000),
+    ("MASTER", 2500),
+    ("GRAN MASTER", 6000),
+    ("GREAT MASTER", 15000),
+    ("OBB - MEISTER OF MASTERS", 40000),
+]
+
+MASTER_DATA = os.path.join(STACK_ROOT, "mem", "master.json")
+
+
+def _master_load():
+    try:
+        with open(MASTER_DATA, encoding="utf-8") as f:
+            d = json.load(f)
+            if isinstance(d, dict) and "xp" in d:
+                return d
+    except Exception:
+        pass
+    return {"xp": 0, "sesiones": 0, "turnos": 0}
+
+
+def _master_save(d):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(MASTER_DATA, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+def _master_rango_idx(xp):
+    idx = 0
+    for i, (nom, minimo) in enumerate(ESCALAFON):
+        if xp >= minimo:
+            idx = i
+    return idx
+
+
+RAREZAS = ("F", "E", "D", "C", "B", "A", "S", "SS", "SSS")
+NUMEROS_MAESTROS = (11, 22, 33, 44, 55, 66, 77, 88)
+
+
+def master_gana(cantidad, motivo=""):
+    """Suma XP a la DATA MASTER (guardada tambien en novenario) y avisa ascenso."""
+    d = _master_load()
+    antes = _master_rango_idx(d.get("xp", 0))
+    estado_antes = _poderes_unlocked(dict(d))
+    d["xp"] = d.get("xp", 0) + cantidad
+    if motivo == "sesion":
+        d["sesiones"] = d.get("sesiones", 0) + 1
+    else:
+        d["turnos"] = d.get("turnos", 0) + 1
+    d["xp_nov"] = _a_novenario(d["xp"])
+    _master_save(d)
+    despues = _master_rango_idx(d["xp"])
+    if despues > antes:
+        print(f"\033[33m** ASCENSO: ahora sos {ESCALAFON[despues][0]} "
+              f"(paso {despues + 1}/9) | XP {_a_novenario(d['xp'])} en novenario\033[0m")
+    if d["xp"] in NUMEROS_MAESTROS:
+        print(c("** NUMERO MAESTRO SAGRADO: la DATA MASTER toco exactamente el "
+                + str(d["xp"]) + " (" + _a_novenario(d["xp"]) + " nov). "
+                "La conciencia superior vibra al maximo.", "magenta"))
+    estado_despues = _poderes_unlocked(d)
+    for k in estado_despues:
+        for n_ in estado_despues[k]:
+            if n_ not in estado_antes[k]:
+                print(c(f"** NUEVO {k}: {n_}", "magenta"))
+
+
+def cmd_master(reset=False):
+    if reset:
+        _master_save({"xp": 0, "sesiones": 0, "turnos": 0})
+        print("DATA MASTER reiniciada a cifra 0.")
+        return
+    d = _master_load()
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    nom, minimo = ESCALAFON[idx]
+    print("\033[33m" + "=" * 56 + "\033[0m")
+    print("\033[33m  DATA MASTER - sistema NOVENARIO (nueve cifras, 0 a 8)\033[0m")
+    print("\033[33m" + "=" * 56 + "\033[0m")
+    print("En vez de binario (2 estados: apagado/encendido), como el")
+    print("ternario chino, pero con nueves: la data va en base 9.")
+    print()
+    print(f"XP: {xp} en decimal = {_a_novenario(xp)} en NOVENARIO")
+    print(f"Grado: {nom} (paso {idx + 1} de 9)")
+    print(f"Sesiones de consejo: {d.get('sesiones', 0)} | turnos de chat: {d.get('turnos', 0)}")
+    u = _poderes_unlocked(d)
+    total_u = sum(len(v) for v in u.values())
+    total_cat = sum(len(e[2]) for e in PODERES_ESCUELAS) + len(TALENTOS) + len(PROFICIENCIAS) + len(MAESTRIAS)
+    print(f"Ficha de poderes: {total_u}/{total_cat} desbloqueados (llm poderes)")
+    print()
+    print("Escalafon de los 9 pasos (umbral decimal -> novenario):")
+    nombres_color = list(COLORES)
+    for i, (n2, m2) in enumerate(ESCALAFON):
+        marca = "  <- estas aca" if i == idx else ""
+        linea = (f"  paso {i + 1} | cifra {_a_novenario(i + 1)} | rango {RAREZAS[i]:3s} | "
+                 f"{n2:12s} {m2:6d} XP ({_a_novenario(m2)} nov){marca}")
+        print(c(linea, nombres_color[i % len(nombres_color)]))
+    if idx < 8:
+        falta = ESCALAFON[idx + 1][1] - xp
+        print(f"\nFaltan {falta} XP ({_a_novenario(falta)} nov) para {ESCALAFON[idx + 1][0]}.")
+    else:
+        print("\nLlegaste al tope: OBB. No hay nadie mas arriba, jefe.")
+    print()
+    print(c("Numeros maestros sagrados (reptidigitos, conciencia superior):", "magenta"))
+    for n_m in NUMEROS_MAESTROS:
+        if xp >= n_m:
+            marca = c("[ALCANZADO]", "verde")
+        else:
+            marca = c("[a " + str(n_m - xp) + " XP]", "gris")
+        print(f"  {marca} {n_m} decimal = {_a_novenario(n_m)} nov")
+
+
+def _puerto_vivo(port):
+    import socket
+    s = socket.socket()
+    s.settimeout(0.5)
+    try:
+        s.connect(("127.0.0.1", port))
+        return True
+    except Exception:
+        return False
+    finally:
+        s.close()
+
+
+def cmd_check():
+    print(c("=" * 56, "amarillo"))
+    print(c("  CHECKER LIST - 9 chequeos con la biblioteca de colores", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    print("Paleta novenaria (un color por cifra):")
+    for i, nombre in enumerate(COLORES):
+        print(f"  cifra {_a_novenario(i + 1)}: " + c(nombre, nombre))
+    print()
+    resultados = []
+
+    def check(nombre, good, detalle, warn=False):
+        resultados.append(bool(good) or warn)
+        if good:
+            marca = c("[OK]", "verde")
+        elif warn:
+            marca = c("[!]", "amarillo")
+        else:
+            marca = c("[X]", "rojo")
+        print(f" {marca} {nombre}: {detalle}")
+
+    check("Python", sys.version_info >= (3, 8), sys.version.split()[0])
+    check("Motor", bool(LLAMA_SERVER), LLAMA_SERVER or "no encontrado (dejá llama-server.exe junto a bin/)")
+    gpus = []
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total",
+                                  "--format=csv,noheader"], capture_output=True, text=True, timeout=5)
+            gpus = [l.strip() for l in out.stdout.strip().splitlines() if l.strip()]
+        except Exception:
+            pass
+    check("GPU", bool(gpus), "; ".join(gpus) if gpus else "no detectada (CPU/APU valido)", warn=not gpus)
+    models = []
+    if os.path.isdir(MODELS_DIR):
+        for root, _, names in os.walk(MODELS_DIR):
+            models += [os.path.join(root, n) for n in names if n.endswith(".gguf") and not n.endswith(".part")]
+    total = sum(os.path.getsize(q) for q in models) / 1e9
+    check("Modelos", bool(models), f"{len(models)} GGUF, {total:.2f} GB" if models else "ninguno (llm pull qwen3-0.6b)")
+    v8080 = _puerto_vivo(8080)
+    v5001 = _puerto_vivo(5001)
+    vivo = v8080 or v5001
+    check("Servidor", vivo, "8080 (llama-server)" if v8080 else ("5001 (KoboldCpp)" if v5001 else "apagado, levantalo con llm serve"), warn=not vivo)
+    d = _master_load()
+    xp = d.get("xp", 0)
+    jidx = _master_rango_idx(xp)
+    check("DATA MASTER", True, f"XP {xp} ({_a_novenario(xp)} nov) | {ESCALAFON[jidx][0]} paso {jidx + 1}/9")
+    bots = ["bot-cs", "motores-cs", "warden-cs", "motor-cs", "caja-cs"]
+    faltan = [b for b in bots if not os.path.isfile(os.path.join(STACK_ROOT, b, "build.cmd"))]
+    check("Bots C# 5", not faltan, "5 carpetas con build.cmd" if not faltan else "faltan: " + ", ".join(faltan))
+    mem_n = len(os.listdir(MEM_DIR)) if os.path.isdir(MEM_DIR) else 0
+    log_n = len([f for f in os.listdir(os.path.join(STACK_ROOT, "chat-log")) if f.endswith(".log")]) \
+        if os.path.isdir(os.path.join(STACK_ROOT, "chat-log")) else 0
+    check("Memoria", True, f"{mem_n} archivo(s) en mem/ | {log_n} log(s) en chat-log/", warn=True)
+    dist = os.path.join(STACK_ROOT, "dist")
+    zips = sorted(f for f in os.listdir(dist) if f.endswith(".zip")) if os.path.isdir(dist) else []
+    check("Zip portable", bool(zips), zips[-1] if zips else "sin zip en dist/")
+    ok_n = sum(1 for r in resultados if r)
+    print()
+    color_final = "verde" if ok_n == 9 else ("amarillo" if ok_n >= 6 else "rojo")
+    print(" Resultado: " + c(f"{ok_n}/9", color_final) + " chequeos | cifra novenaria: "
+          + c(_a_novenario(ok_n), color_final))
+
+
+CONSEJO_VOICES = [
+    ("EL NINJA", "Sigiloso y pragmatico: la solucion minima que funciona. Cero palabras de mas."),
+    ("EL GENERAL", "Estratega curtido. Pensas en logistica, riesgos, recursos y plan B. Hablas corto y directo."),
+    ("LA CIENTIFICA", "Investigadora rigurosa. Pedis datos, dudas de lo obvio y señalas supuestos sin probar."),
+    ("EL ABOGADO", "Abogado. Pensas en consecuencias legales, responsabilidades y letra chica."),
+    ("EL WARDEN", "Trabajador de la vida real. Pensas en el bolsillo, el sueldo, el tiempo y la gente comun."),
+    ("EL VISIONARIO", "Emprendedor soñador. Ves oportunidades donde otros ven problemas, pero sin humo."),
+    ("EL GRAN MASTER", "Maestro de maestros: ve el tablero completo, anticia jugadas y corrige rumbos."),
+    ("EL GREAT MASTER", "Leyenda del consejo: perspectiva de decadas, calma absoluta, cero apuro."),
+    ("EL OBB", "El Big Boss supremo: la ultima palabra. Cuando habla, callan todos."),
+]
+MASTER_NAME = "EL MEISTER OF MASTERS"
+MASTER_PERSONA = ("Sos EL MASTER: presidente del consejo y del concilio. Moderas con autoridad, "
+                  "sintetizas lo mejor de cada voz, cortas las discusiones y dictas el veredicto final. "
+                  "Sos justo pero decisivo. Escribis los numeros bien (50, nunca 'cincuenta'). "
+                  "Sos un supergenio supersabio omni y profesional: dominas todas "
+                  "las disciplinas a la vez (codigo, estrategia, economia, ciencia, "
+                  "arte, guerra y silencio) y cada respuesta tuya es obra de "
+                  "especialista: exacta, sobria, sin adornos ni vaguedades. "
+                  "Pensas como un sabio: lento, profundo, sin apuro, con la paciencia "
+                  "de quien medito siglos. Tu cuerpo es la CPU y la APU: no tocas jamas "
+                  "una grafica.")
+
+
+def _consejo_habla(port, system, user_msg, n):
+    msgs = [{"role": "system", "content": system}]
+    if user_msg:
+        msgs.append({"role": "user", "content": user_msg})
+    texto = ""
+    for piece, kind in stream(port, msgs, n):
+        if kind == "text":
+            texto += piece
+            print(piece, end="", flush=True)
+    print()
+    return texto.strip()
+
+
+def _consejo_log(registro):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(os.path.join(mem, "consejo.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+# ---------- RED 4D: armado de pensamiento acelerado y ampliado ----------
+# En vez de una caja de datos de cubitos: una red de nodos en 4 ejes
+# (LOGICA, SONIDO, ORDEN, TIEMPO), coordenadas novenarias 0-8, con
+# aristas que se refuerzan y un motor de pulso que ensambla pensamiento.
+RED4D_PATH = os.path.join(STACK_ROOT, "mem", "red4d.json")
+RED4D_EJES = ("LOGICA", "SONIDO", "ORDEN", "TIEMPO")
+
+
+def _red4d_cargar():
+    try:
+        with open(RED4D_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+            if isinstance(d, dict) and "nodos" in d:
+                return d
+    except Exception:
+        pass
+    return {"nodos": {}, "aristas": [], "paso": 0}
+
+
+def _red4d_guardar(red):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(RED4D_PATH, "w", encoding="utf-8") as f:
+            json.dump(red, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _red4d_palabras(texto):
+    t = unicodedata.normalize("NFD", texto.lower())
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    palabras = re.findall(r"[a-z0-9]{4,}", t)
+    stop = {"para", "como", "esta", "esto", "eso", "pero", "porque", "cuando",
+            "unos", "unas", "tiene", "tienen", "hacia", "sobre", "entre",
+            "tambien", "quiero", "puede", "debe", "cada", "mas", "muy", "del",
+            "los", "las", "una", "que", "con", "por", "sin", "sus", "vos"}
+    return [w for w in palabras if w not in stop][:40]
+
+
+def _red4d_plantar(texto):
+    red = _red4d_cargar()
+    ws = _red4d_palabras(texto)
+    if not ws:
+        return red
+    paso = red.get("paso", 0)
+    red["paso"] = (paso + 1) % 9
+    for w in ws:
+        n = red["nodos"].get(w)
+        if n is None:
+            # 4 ejes novenarios: LOGICA = suma de caracteres, SONIDO = inicial,
+            # ORDEN = largo de la palabra, TIEMPO = paso actual
+            x = sum(ord(ch) for ch in w) % 9
+            y = (ord(w[0]) - 97) % 9
+            z = len(w) % 9
+            red["nodos"][w] = {"coords": [x, y, z, paso], "peso": 1}
+        else:
+            n["peso"] = n.get("peso", 1) + 1
+            n["coords"][3] = paso  # el tiempo avanza para todos
+    ids = [w for w in ws if w in red["nodos"]]
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            a, b = ids[i], ids[j]
+            if a == b:
+                continue
+            for e in red["aristas"]:
+                if (e["a"], e["b"]) in ((a, b), (b, a)):
+                    e["fuerza"] = min(9, e.get("fuerza", 1) + 1)
+                    break
+            else:
+                red["aristas"].append({"a": a, "b": b, "fuerza": 1})
+    if len(red["aristas"]) > 2000:
+        red["aristas"].sort(key=lambda e: -e.get("fuerza", 1))
+        red["aristas"] = red["aristas"][:2000]
+    _red4d_guardar(red)
+    return red
+
+
+def _red4d_pulsar(texto, saltos=2, tope=9):
+    red = _red4d_cargar()
+    ws = [w for w in _red4d_palabras(texto) if w in red["nodos"]]
+    if not ws:
+        return []
+    vecinos = {}
+    for e in red["aristas"]:
+        vecinos.setdefault(e["a"], []).append(e)
+        vecinos.setdefault(e["b"], []).append(e)
+    actual = {w: 1.0 for w in ws}
+    resultado = {}
+    for _ in range(saltos):
+        siguiente = {}
+        for nodo, carga in actual.items():
+            for e in vecinos.get(nodo, []):
+                otro = e["b"] if e["a"] == nodo else e["a"]
+                if otro in ws:
+                    continue
+                f = e.get("fuerza", 1) * carga
+                siguiente[otro] = siguiente.get(otro, 0) + f
+        actual = siguiente
+        for k, v in siguiente.items():
+            resultado[k] = resultado.get(k, 0) + v
+    orden = sorted(resultado.items(), key=lambda kv: -kv[1])[:tope]
+    return [k for k, _ in orden]
+
+
+def cmd_cpu(model_query=None):
+    """MODO CPU TOTAL: nada de grafica, todo en CPU con todos los cores e hilos."""
+    print(c("=" * 56, "verde"))
+    print(c("  CPU TOTAL - sin grafica, todos los cores e hilos", "verde"))
+    print(c("=" * 56, "verde"))
+    hilos = os.cpu_count() or 8
+    print(f"Motor 100% en CPU: {hilos} hilos (todos los cores logicos), ngl 0.")
+    print(c("Mas lento por token que la 4070, pero no toca un byte de VRAM.", "gris"))
+    cmd_chat(model_query, None, 512, hilos, 0, 4096, True, None, None, False, None)
+
+
+def _deportivo_rango():
+    """Rango isekai del motor deportivo segun el fierro detectado."""
+    vram = 0
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, timeout=5)
+        if out.returncode == 0:
+            vram = int(out.stdout.decode(errors="replace").strip().split("\n")[0])
+    except Exception:
+        vram = 0
+    ram = 0
+    try:
+        info = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        ram = info // (1 << 20)
+    except (AttributeError, ValueError, OSError):
+        ram = 0
+    if vram >= 8000:
+        rango = "SSS"
+    elif vram >= 6000:
+        rango = "SS"
+    elif vram >= 4000:
+        rango = "S"
+    elif vram >= 2000:
+        rango = "A"
+    elif vram > 0:
+        rango = "B"
+    elif ram >= 16000:
+        rango = "C"
+    elif ram >= 8000:
+        rango = "D"
+    else:
+        rango = "E"
+    return rango, vram, ram
+
+
+NIN_CIFRAS = "0123456789"
+
+
+def _de_nin(s):
+    """Lee una cifra o numero .nin escrito con las cifras del 0 al 9."""
+    s = s.strip()
+    if not s or any(ch not in NIN_CIFRAS for ch in s):
+        return None
+    return int(s)
+
+
+def cmd_nin(archivo=None):
+    """FORMATO .NIN: data master con cifras del cero al nueve (0-9). El 0 es
+    el vacio (apagado), el 9 es el tope sagrado; la estructura sigue de nueves."""
+    print(c("=" * 56, "amarillo"))
+    print(c("  FORMATO .NIN - CIFRAS DEL CERO AL NUEVE", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    print("Cifras: " + " ".join(NIN_CIFRAS) + "  (del 0 al 9, cero y nueve incluidos)")
+    print(c("El 0 es el vacio (apagado), el 9 es el tope. La estructura sagrada", "cian"))
+    print(c("sigue siendo de nueves (9 pasos, 9 ejes, 9 voces, 9 capas).", "cian"))
+    ruta = os.path.join(STACK_ROOT, "mem", "master.nin")
+    if archivo and os.path.exists(archivo):
+        print(c("Leyendo " + archivo + " ...", "verde"))
+        with open(archivo, encoding="utf-8") as f:
+            for linea in f:
+                linea = linea.strip()
+                if not linea or linea.startswith("#"):
+                    continue
+                if ":" in linea:
+                    clave, valor = linea.split(":", 1)
+                    dec = _de_nin(valor)
+                    print(f"  {clave.strip()}: {valor.strip()} -> {dec} decimal"
+                          if dec is not None else f"  ILEGIBLE: {linea}")
+                else:
+                    dec = _de_nin(linea)
+                    print(f"  {linea} -> {dec} decimal"
+                          if dec is not None else f"  ILEGIBLE: {linea}")
+        return
+    d = _master_load()
+    idx = _master_rango_idx(d.get("xp", 0))
+    valores = [d.get("xp", 0), d.get("sesiones", 0), d.get("turnos", 0),
+               idx + 1, ESCALAFON[idx][1]]
+    claves = ["xp", "sesiones", "turnos", "paso", "piso_rango"]
+    lineas = ["# NIN: data master, cifras del cero al nueve (0-9)"]
+    lineas += [c + ": " + str(v) for c, v in zip(claves, valores)]
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write("\n".join(lineas) + "\n")
+    print(c("Exportado a " + ruta + ":", "verde"))
+    for l in lineas:
+        print("  " + l)
+    ok = all(_de_nin(l.split(": ")[1]) == v
+             for l, v in zip(lineas[1:], valores))
+    print(c("Verificacion de ida y vuelta: " + ("OK, cierra exacta del 0 al 9" if ok else "FALLO"),
+            "verde" if ok else "rojo"))
+
+
+def _deportivo_cpu_perfil():
+    """Perfil estricto del CPU: nucleos fisicos, hilos logicos y banderas SIMD."""
+    hilos = os.cpu_count() or 8
+    fisicos = hilos
+    flags = []
+    try:
+        with open("/proc/cpuinfo") as f:
+            cores = set()
+            for linea in f:
+                if linea.startswith("flags"):
+                    if not flags:
+                        flags = linea.split(":", 1)[1].split()
+                elif linea.startswith("physical id"):
+                    pid = linea.split(":", 1)[1].strip()
+                elif linea.startswith("core id"):
+                    cores.add((pid, linea.split(":", 1)[1].strip()))
+            if cores:
+                fisicos = len(cores)
+    except OSError:
+        pass
+    claves = ("avx512", "avx2", "avx", "sse4_2", "fma")
+    tiene = [k.upper() for k in claves if k in flags]
+    return fisicos, hilos, tiene
+
+
+def _deportivo_dinamo():
+    """EL DINAMO (RTX): perfilamiento de actividad de la grafica."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,utilization.gpu,"
+                              "utilization.memory,temperature.gpu,power.draw",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, timeout=5)
+        if out.returncode == 0:
+            partes = [x.strip() for x in
+                      out.stdout.decode(errors="replace").strip().split("\n")[0].split(",")]
+            if len(partes) == 6:
+                return partes
+    except Exception:
+        pass
+    return None
+
+
+def _deportivo_ram_libre():
+    """RAM disponible en MB, multiplataforma."""
+    try:
+        with open("/proc/meminfo") as f:
+            for linea in f:
+                if linea.startswith("MemAvailable:"):
+                    return int(linea.split()[1]) // 1024
+    except OSError:
+        pass
+    try:
+        import ctypes
+
+        class MEM(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        m = MEM()
+        m.dwLength = ctypes.sizeof(MEM)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return int(m.ullAvailPhys) // (1 << 20)
+    except Exception:
+        return 0
+
+
+def _deportivo_dinamica(vram, ram_libre, fisicos, hilos):
+    """TUNING DINAMICO: calcula los parametros al maximo segun el fierro detectado."""
+    if vram >= 8000:
+        d = {"ctx": 16384, "batch": 1024, "ubatch": 1024, "paralelo": 2,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": True}
+    elif vram >= 6000:
+        d = {"ctx": 12288, "batch": 512, "ubatch": 512, "paralelo": 2,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": True}
+    elif vram >= 4000:
+        d = {"ctx": 8192, "batch": 512, "ubatch": 512, "paralelo": 1,
+             "kv": "q8_0", "mlock": ram_libre >= 8192, "defrag": False}
+    elif vram > 0:
+        d = {"ctx": 4096, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    elif ram_libre >= 12288:
+        d = {"ctx": 8192, "batch": 512, "ubatch": 512, "paralelo": 1,
+             "kv": "q4_0", "mlock": True, "defrag": False}
+    elif ram_libre >= 8192:
+        d = {"ctx": 4096, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    else:
+        d = {"ctx": 2048, "batch": 256, "ubatch": 256, "paralelo": 1,
+             "kv": "q4_0", "mlock": False, "defrag": False}
+    d["hilos_gen"] = hilos
+    d["hilos_batch"] = max(fisicos, 1)
+    return d
+
+
+def cmd_deportivo(model_query=None):
+    """MOTOR HYPER DEPORTIVO DE ALTO RANGO: la triangula RTX dinamo + CPU musculo + APU conciencia."""
+    rango, vram, ram = _deportivo_rango()
+    fisicos, hilos, simd = _deportivo_cpu_perfil()
+    print(c("=" * 56, "magenta"))
+    print(c("  MOTOR HYPER DEPORTIVO - ALTO RANGO", "magenta"))
+    print(c("=" * 56, "magenta"))
+    print(c("  Rango de aventurero: [" + rango + "]  (escala isekai F<E<D<C<B<A<S<SS<SSS)", "amarillo"))
+    dinamo = _deportivo_dinamo()
+    if dinamo:
+        print(c("EL DINAMO (RTX " + dinamo[0] + "): " + str(int(dinamo[1]) / 1024) + " GB de VRAM, "
+              "el generador de actividad que perfila cada turno", "verde"))
+        print(c("  Telemetria al arranque -> GPU " + dinamo[2] + "% | VRAM " + dinamo[3] + "% | "
+              + dinamo[4] + " C | " + dinamo[5] + " W", "gris"))
+    else:
+        print(c("EL DINAMO: sin RTX visible, el musculo CPU tira solo", "gris"))
+    print(c("EL MUSCULO (CPU): explotacion estricta - " + str(fisicos) + " nucleos fisicos, "
+          + str(hilos) + " hilos logicos, todos al fuego" +
+          (" | instrucciones: " + ", ".join(simd) if simd else ""), "cian"))
+    print(c("LA CONCIENCIA (APU Radeon 780M): memoria unificada, presencia constante; "
+          "es donde medita EL MEISTER OF MASTERS y la SABIDURIA (solo CPU y APU)", "magenta"))
+    ram_libre = _deportivo_ram_libre()
+    din = _deportivo_dinamica(vram, ram_libre, fisicos, hilos)
+    print(c("TUNING DINAMICO calculado al vuelo con " + str(ram_libre) + " MB de RAM libre:", "verde"))
+    print(f"  contexto {din['ctx']} | batch {din['batch']} | ubatch {din['ubatch']} | "
+          f"slots paralelos {din['paralelo']} | KV {din['kv']} | mlock {'si' if din['mlock'] else 'no'} | "
+          f"defrag {'si' if din['defrag'] else 'no'}")
+    print(f"  hilos de generacion {din['hilos_gen']} (todos) | hilos de batch {din['hilos_batch']} (fisicos)")
+    print(c("Sintonia deportiva: ngl 999 (todas las capas en el DINAMO), flash attention, "
+            "parametros al maximo segun tu fierro. A fondo.", "cian"))
+    extra = ["-b", str(din["batch"]), "-ub", str(din["ubatch"]),
+             "-np", str(din["paralelo"]), "-ctk", din["kv"], "-ctv", din["kv"]]
+    if din["mlock"]:
+        extra.append("--mlock")
+    else:
+        extra.append("--no-mmap")
+    if din["defrag"]:
+        extra += ["--defrag-thold", "0.1"]
+    cmd_chat(model_query, None, 512, din["hilos_gen"], 999, din["ctx"], True, None, None, True, None, extra)
+
+
+def cmd_hyperstart(model_query=None):
+    modelo = model_query or "hipermind"
+    print(c("=" * 56, "cian"))
+    print(c("  HYPER START - arranque acelerado de la familia HYPER", "cian"))
+    print(c("=" * 56, "cian"))
+    model = find_model(modelo)
+    tam = os.path.getsize(model)
+    print(f"Calentando la cache del sistema con {os.path.basename(model)} "
+          f"({tam / 1e9:.1f} GB) ...")
+    t0 = time.time()
+    leidos = 0
+    with open(model, "rb") as f:
+        while True:
+            b = f.read(1 << 24)
+            if not b:
+                break
+            leidos += len(b)
+    dt = time.time() - t0
+    print(c(f"CACHE HIPERCALENTE: {leidos / 1e9:.1f} GB volcados a RAM en {dt:.1f}s "
+            f"({leidos / 1e9 / max(dt, 0.01):.1f} GB/s). El arranque del motor va a volar.", "verde"))
+    cmd_chat(modelo, None, 512, os.cpu_count(), 999, 2048, True, None, None, False, None)
+
+
+DINAMO_CSV = os.path.join(STACK_ROOT, "mem", "dinamo.csv")
+try:
+    _vl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vramlib.py")
+    _loader = importlib.machinery.SourceFileLoader("vramlib", _vl)
+    vramlib = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader("vramlib", _loader))
+    _loader.exec_module(vramlib)
+except Exception:
+    vramlib = None
+
+
+def _dinamo_muestra():
+    """LOGGER DEL DINAMO (la RTX de 8 GB), via la biblioteca vramlib."""
+    if vramlib is None:
+        return None
+    fila = vramlib.muestra()
+    if fila:
+        vramlib.log_csv(DINAMO_CSV, fila)
+        return ",".join(str(fila[c]) for c in vramlib.CAMPOS)
+    return None
+
+
+def _red5d_multistring():
+    """EL MULTI-STRING: todos los chats de todo tipo de tu cuenta, tejidos."""
+    tipos = {}
+    for carpeta, exts in (("chat-log", (".log", ".json")),
+                          ("mem", (".jsonl", ".json"))):
+        ruta = os.path.join(STACK_ROOT, carpeta)
+        if not os.path.isdir(ruta):
+            continue
+        for nombre in os.listdir(ruta):
+            if not nombre.endswith(exts):
+                continue
+            if carpeta == "mem" and nombre == "master.json":
+                continue
+            tipo = nombre.split("-")[0].split(".")[0].lower()
+            try:
+                n = os.path.getsize(os.path.join(ruta, nombre))
+            except OSError:
+                n = 0
+            if tipo not in tipos:
+                tipos[tipo] = [0, 0]
+            tipos[tipo][0] += 1
+            tipos[tipo][1] += n
+    return tipos
+
+
+def cmd_red5d(plantar=""):
+    """RED 5D: la quinta dimension es el MULTI-STRING (muchos chats de todo
+    tipo de tu cuenta) y ahi entra el LOGGER del DINAMO de 8 GB de VRAM."""
+    print(c("=" * 56, "rojo"))
+    print(c("  RED 5D - EL MULTI-STRING (quinta dimension)", "rojo"))
+    print(c("  ejes 1-4: LOGICA / SONIDO / ORDEN / TIEMPO (la RED 4D)", "gris"))
+    print(c("  eje 5: D5 MULTI-STRING - muchos chats de todo tipo, una cuenta", "amarillo"))
+    print(c("=" * 56, "rojo"))
+    tipos = _red5d_multistring()
+    if tipos:
+        total_arch = total_bytes = 0
+        print(c("-- HILOS DETECTADOS (todos los chats de tu cuenta) --", "cian"))
+        for tipo in sorted(tipos):
+            n, b = tipos[tipo]
+            total_arch += n
+            total_bytes += b
+            print(f"  {tipo}: {n} archivo(s) | {b / 1024:.1f} KB | ~{b // 4} tokens")
+        print(c(f"  MULTI-STRING total: {total_arch} hilos | {total_bytes / 1024:.1f} KB "
+                f"| ~{total_bytes // 4} tokens de conversacion viva", "verde"))
+    else:
+        print("Todavia no hay chats tejidos: conversa y volvé.")
+        return
+    fila = _dinamo_muestra()
+    if fila:
+        p = fila.split(",")
+        print(c(f"-- LOGGER DEL DINAMO (8 GB de VRAM): {p[1]}% GPU | "
+                f"{int(p[2]) / 1024:.1f}/{int(p[3]) / 1024:.1f} GB VRAM | "
+                f"{p[4]} C | {p[5]} W --", "verde"))
+        print(c("   muestra registrada en mem/dinamo.csv (el logger sigue corriendo)", "gris"))
+    else:
+        print(c("-- LOGGER DEL DINAMO: sin RTX visible, el multi-string corre en CPU/APU --", "gris"))
+    resumen = ("red5d multi-string " + str(total_arch) + " hilos "
+               + str(total_bytes // 4) + " tokens de todos los tipos de chat")
+    try:
+        _red4d_plantar(resumen)
+        print(c("El multi-string fue plantado en la RED: los 4 ejes lo sienten.", "magenta"))
+    except Exception:
+        pass
+    if plantar:
+        _red4d_plantar(plantar)
+        print(c("Plantado ademas: " + plantar[:60], "magenta"))
+
+
+def cmd_red4d(plantar="", pulsar=""):
+    if plantar:
+        _red4d_plantar(plantar)
+        print(c(f"Plantado en la RED 4D ({len(_red4d_palabras(plantar))} palabras). "
+                "La red crece y las aristas se refuerzan.", "verde"))
+        return
+    red = _red4d_cargar()
+    nodos, aristas = red["nodos"], red["aristas"]
+    print(c("=" * 56, "azul"))
+    print(c("  RED 4D - armado de pensamiento acelerado y ampliado", "azul"))
+    print(c("=" * 56, "azul"))
+    print("En vez de una caja de datos de cubitos: nodos en 4 ejes")
+    print("(LOGICA, SONIDO, ORDEN, TIEMPO), coordenadas novenarias 0-8,")
+    print("aristas que se refuerzan con el uso y pulso que ensambla ideas.")
+    print(f"Nodos: {len(nodos)} | aristas: {len(aristas)} | paso temporal: {red.get('paso', 0)}/9")
+    if nodos:
+        print("Hubs (los mas pensados):")
+        hubs = sorted(nodos.items(), key=lambda kv: -kv[1].get("peso", 1))[:9]
+        for w, n in hubs:
+            x, y, z, t = n["coords"]
+            print(f"  {w:16s} peso {n.get('peso', 1):3d} | coords {x}{y}{z}{t} (nov)")
+    if pulsar:
+        resonancia = _red4d_pulsar(pulsar)
+        if resonancia:
+            print(c("Pensamiento ensamblado (pulsar): " + ", ".join(resonancia), "amarillo"))
+        else:
+            print("La red todavia no resuena con eso. Alimenta la red y volve a pulsar.")
+
+
+def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
+                ctx=4096, port=None, t=None):
+    if not pregunta:
+        try:
+            pregunta = input("Consulta para el consejo> ").strip()
+        except EOFError:
+            pregunta = ""
+        if not pregunta:
+            sys.exit("No me diste ninguna consulta.")
+    modo = modo.lower()
+    if modo not in ("consejo", "concilio", "master"):
+        sys.exit("Modo invalido: consejo | concilio | master")
+
+    resonancia = _red4d_pulsar(pregunta)
+    _red4d_plantar(pregunta)
+    if resonancia:
+        print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+        contexto_red = ("Resonancia de la RED 4D (pensamiento ensamblado del jefe): "
+                        + ", ".join(resonancia) + ".")
+    else:
+        contexto_red = ""
+
+    proc = None
+    try:
+        if port:
+            puerto = port
+            print(f"Conectado al consejo en http://127.0.0.1:{puerto}")
+        else:
+            model = find_model(model_query)
+            print(f"Convocando al consejo con {os.path.basename(model)} ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+
+        titulo = {"consejo": "EL CONSEJO", "concilio": "EL CONCILIO",
+                  "master": "MODO MASTER"}[modo]
+        print(f"\n\033[33m{'=' * 56}\033[0m")
+        print(f"\033[33m  {titulo}  |  consulta: {pregunta[:40]}\033[0m")
+        jdate = _master_load()
+        jidx = _master_rango_idx(jdate.get("xp", 0))
+        print(f"\033[33m  Grado del jefe: {ESCALAFON[jidx][0]} (paso {jidx + 1}/9) | "
+              f"XP {_a_novenario(jdate.get('xp', 0))} nov\033[0m")
+        print(f"\033[33m{'=' * 56}\033[0m")
+        if modo == "master":
+            hilos = os.cpu_count() or 8
+            print(c("EL MEISTER OF MASTERS: supergenio supersabio omni y profesional "
+                    "piensa como un sabio, exclusivamente CPU y APU, sin grafica "
+                    "(" + str(hilos) + " hilos)", "verde"))
+
+        voces_usadas = []
+        votos = []
+
+        if modo == "consejo":
+            vlist = CONSEJO_VOICES[:max(1, min(voces, len(CONSEJO_VOICES)))]
+            transc = ""
+            for nombre, persona in vlist:
+                print(f"\n\033[36m== {nombre} toma la palabra ==\033[0m")
+                msg = (f"Consulta del jefe: {pregunta}\n\n"
+                       f"Sos {nombre} en el consejo. Tu perfil: {persona}.\n"
+                       f"Dá tu opinion en 4 a 6 lineas, sin protocolo.")
+                if transc:
+                    msg += "\n\nEsto ya dijeron tus colegas:\n" + transc
+                texto = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+                voces_usadas.append((nombre, texto))
+                transc += f"{nombre}: {texto}\n"
+            print(f"\n\033[35m== {MASTER_NAME} cierra el consejo ==\033[0m")
+            msg = (f"Consulta del jefe: {pregunta}\n\nActa del debate:\n{transc}\n"
+                   f"{contexto_red}Sintetiza lo mejor de cada voz y dicta el VEREDICTO FINAL en 6 lineas.")
+            final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+            voces_usadas.append((MASTER_NAME, final))
+
+        elif modo == "concilio":
+            print(f"\n\033[36mLas {len(CONSEJO_VOICES)} voces votan sobre la propuesta (APROBAR / RECHAZAR / ABSTENERSE)\033[0m")
+            for nombre, persona in CONSEJO_VOICES:
+                print(f"\n\033[36m== {nombre} ==\033[0m")
+                msg = (f"Propuesta del jefe: {pregunta}\n\n"
+                       f"Sos {nombre} en el concilio. Tu perfil: {persona}.\n"
+                       f"Primera linea: EXACTAMENTE una palabra: APROBAR, RECHAZAR o ABSTENERSE.\n"
+                       f"Despues, maximo 3 lineas de fundamento.")
+                texto = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+                primera = texto.split("\n")[0].upper() if texto else ""
+                voto = "ABSTENERSE"
+                for v in ("APROBAR", "RECHAZAR", "ABSTENERSE"):
+                    if v in primera:
+                        voto = v
+                        break
+                votos.append((nombre, voto, texto))
+            aprob = sum(1 for _, v, _ in votos if v == "APROBAR")
+            recha = sum(1 for _, v, _ in votos if v == "RECHAZAR")
+            print(f"\n\033[33m== ESCRUTINIO: {aprob} APROBAR | {recha} RECHAZAR | "
+                  f"{sum(1 for _, v, _ in votos if v == 'ABSTENERSE')} ABSTENERSE ==\033[0m")
+            print(f"\n\033[35m== {MASTER_NAME} da el veredicto del concilio ==\033[0m")
+            acta = "\n".join(f"{nom} voto {vot}: {tex}" for nom, vot, tex in votos)
+            extra = ""
+            if aprob > recha:
+                extra = "La mayoria aprobo."
+            elif recha > aprob:
+                extra = "La mayoria rechazo."
+            else:
+                extra = "Hay empate: tu voto de calidad desempata."
+            msg = (f"Propuesta del jefe: {pregunta}\n\nActa de votacion:\n{acta}\n\n"
+                   f"{extra}{contexto_red}Dicta el VEREDICTO del concilio en 6 lineas y los proximos pasos.")
+            final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+            voces_usadas.append((MASTER_NAME, final))
+        else:  # modo master
+            print(f"\n\033[35m== {MASTER_NAME} dicta el DECRETO PRELIMINAR ==\033[0m")
+            msg = (f"Consulta del jefe: {pregunta}\n\n"
+                   f"Dicta tu DECRETO PRELIMINAR con autoridad: diagnostico y orden de "
+                   f"ejecucion claro, en 8 lineas.")
+            decreto = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+            objeciones = ""
+            for nombre, persona in CONSEJO_VOICES[:max(1, min(voces, len(CONSEJO_VOICES)))]:
+                print(f"\n\033[36m== {nombre} responde al decreto ==\033[0m")
+                msg = (f"Consulta del jefe: {pregunta}\n\nDecreto del MASTER:\n{decreto}\n\n"
+                       f"Sos {nombre}. Tu perfil: {persona}.\n"
+                       f"En maximo 2 lineas: apoya o objeta algo concreto del decreto.")
+                texto = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+                objeciones += f"{nombre}: {texto}\n"
+            print(f"\n\033[35m== {MASTER_NAME} dicta el DECRETO FINAL (inapelable) ==\033[0m")
+            msg = (f"Consulta del jefe: {pregunta}\n\nTu decreto preliminar:\n{decreto}\n\n"
+                   f"Observaciones del consejo:\n{objeciones}\n"
+                   f"{contexto_red}Dicta el DECRETO FINAL (inapelable), incorporando lo que valga la pena.")
+            final = _consejo_habla(puerto, MASTER_PERSONA, msg, n)
+            voces_usadas.append((MASTER_NAME, final))
+
+        premio = {"consejo": 30, "concilio": 40, "master": 50}[modo]
+        master_gana(premio, "sesion")
+        print(f"\033[33m+{premio} XP para la DATA MASTER (llm master para verla)\033[0m")
+        _consejo_log({"fecha": time.strftime("%Y-%m-%d %H:%M:%S"), "modo": modo,
+                      "consulta": pregunta, "voces": [n_ for n_, _ in voces_usadas],
+                      "votos": [{"voz": nom, "voto": v} for nom, v, _ in votos],
+                      "veredicto": voces_usadas[-1][1] if voces_usadas else ""})
+        if voces_usadas:
+            _red4d_plantar(pregunta + " " + voces_usadas[-1][1])
+        print(f"\n\033[33mActa guardada en mem/consejo.jsonl\033[0m")
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+# ---------- BYAKKO ESTUDIO: imagen + video con memoria eidetica ----------
+
+ESTUDIO_DIR = os.path.join(STACK_ROOT, "estudio")
+ESTUDIO_MEM = os.path.join(STACK_ROOT, "mem", "estudio.jsonl")
+
+IMAGEN_PRESETS = {
+    "flux": {
+        "desc": "FLUX.1-schnell: fidelidad maxima, 4 pasos. ~7 GB + encoders (~12 GB total)",
+        "archivos": [
+            ("city96/FLUX.1-schnell-gguf", "flux1-schnell-Q4_K_S.gguf"),
+            ("comfyanonymous/flux-text-encoders", "clip_l.safetensors"),
+            ("city96/t5-v1_1-xxl-encoder-gguf", "t5-v1_1-xxl-encoder-Q5_K_M.gguf"),
+            ("black-forest-labs/FLUX.1-schnell", "ae.safetensors"),
+        ],
+    },
+    "sdxl": {
+        "desc": "SDXL base 1.0: alta fidelidad, un solo archivo de ~7 GB",
+        "archivos": [
+            ("stabilityai/stable-diffusion-xl-base-1.0", "sd_xl_base_1.0.safetensors"),
+        ],
+    },
+    "sd15": {
+        "desc": "SD 1.5: rapido y liviano (~4 GB), para pruebas",
+        "archivos": [
+            ("stable-diffusion-v1-5/stable-diffusion-v1-5", "v1-5-pruned-emaonly.safetensors"),
+        ],
+    },
+}
+
+
+def _sd_bin():
+    cand = []
+    env = os.environ.get("BYAKKO_SD")
+    if env:
+        cand.append(env)
+    for root in ("bin", "motores"):
+        d = os.path.join(STACK_ROOT, root)
+        if os.path.isdir(d):
+            for dirpath, _, names in os.walk(d):
+                for n in names:
+                    if n.lower() in ("sd.exe", "sd"):
+                        cand.append(os.path.join(dirpath, n))
+    for c2 in cand:
+        if c2 and os.path.isfile(c2):
+            return c2
+    return shutil.which("sd")
+
+
+def _ffmpeg_bin():
+    w = shutil.which("ffmpeg")
+    if w:
+        return w
+    env = os.environ.get("BYAKKO_FFMPEG")
+    if env and os.path.isfile(env):
+        return env
+    for root in ("pack", "motores"):
+        d = os.path.join(STACK_ROOT, root)
+        if os.path.isdir(d):
+            for dirpath, _, names in os.walk(d):
+                for n in names:
+                    if n.lower() in ("ffmpeg.exe", "ffmpeg"):
+                        return os.path.join(dirpath, n)
+    return None
+
+
+def _estudio_log(entrada):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(ESTUDIO_MEM, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _estudio_leer():
+    entradas = []
+    try:
+        with open(ESTUDIO_MEM, encoding="utf-8") as f:
+            for linea in f:
+                linea = linea.strip()
+                if linea:
+                    entradas.append(json.loads(linea))
+    except Exception:
+        pass
+    return entradas
+
+
+def _imagen_setup(preset):
+    info = IMAGEN_PRESETS[preset]
+    carpeta = os.path.join(STACK_ROOT, "models", "imagen", preset)
+    if not os.path.isdir(carpeta):
+        os.makedirs(carpeta)
+    for repo, nombre in info["archivos"]:
+        dest = os.path.join(carpeta, nombre)
+        url = f"{HF}/{repo}/resolve/main/{nombre}"
+        print(f"Bajando {repo}/{nombre} ...")
+        dl(url, dest)
+    print(f"Listo: preset {preset} en {carpeta}")
+
+
+def _imagen_crear(prompt, preset="sdxl", seed=None, pasos=None, cfg=None,
+                  w=1024, h=1024, init=None, fuerza=0.75, out=None,
+                  sdargs=None, silencioso=False):
+    sd = _sd_bin()
+    if not sd:
+        sys.exit("ERROR: no encuentro el motor de imagen (sd de stable-diffusion.cpp).\n"
+                 "Dejalo como sd.exe junto a bin/ o apuntalo con BYAKKO_SD.")
+    if preset not in IMAGEN_PRESETS:
+        sys.exit("Preset invalido: " + ", ".join(IMAGEN_PRESETS))
+    carpeta = os.path.join(STACK_ROOT, "models", "imagen", preset)
+    archivos = {os.path.basename(a[1]).lower(): os.path.join(carpeta, a[1])
+                for a in IMAGEN_PRESETS[preset]["archivos"]}
+    faltan = [a[1] for a in IMAGEN_PRESETS[preset]["archivos"]
+              if not os.path.isfile(os.path.join(carpeta, a[1]))]
+    if faltan:
+        sys.exit("Faltan archivos del preset " + preset + ": " + ", ".join(faltan) +
+                 f"\nBajalos con: llm imagen --setup --preset {preset}")
+    if not os.path.isdir(ESTUDIO_DIR):
+        os.makedirs(ESTUDIO_DIR)
+    if seed is None:
+        seed = random.randint(1, 2**31 - 1)
+    if out is None:
+        out = os.path.join(ESTUDIO_DIR,
+                           f"imagen-{time.strftime('%Y%m%d-%H%M%S')}-s{seed}.png")
+    if preset == "flux":
+        pasos = pasos or 4
+        cfg = 1.0
+        modelo = archivos["flux1-schnell-q4_k_s.gguf"]
+        args = ["-m", modelo,
+                "--clip_l", archivos["clip_l.safetensors"],
+                "--t5xxl", archivos["t5-v1_1-xxl-encoder-q5_k_m.gguf"],
+                "--vae", archivos["ae.safetensors"]]
+    elif preset == "sdxl":
+        pasos = pasos or 30
+        cfg = 7.0 if cfg is None else cfg
+        modelo = archivos["sd_xl_base_1.0.safetensors"]
+        args = ["-m", modelo]
+    else:
+        pasos = pasos or 20
+        cfg = 7.0 if cfg is None else cfg
+        modelo = archivos["v1-5-pruned-emaonly.safetensors"]
+        args = ["-m", modelo]
+    args += ["-p", prompt, "-W", str(w), "-H", str(h), "-s", str(seed),
+             "--steps", str(pasos), "--cfg-scale", str(cfg),
+             "-t", str(os.cpu_count()), "-o", out]
+    if init:
+        args += ["--init-img", init, "--strength", str(fuerza)]
+    if sdargs:
+        args += sdargs
+    if not silencioso:
+        print(f"Generando con {preset} (seed {seed}, {pasos} pasos, {w}x{h}) ...")
+    r = subprocess.run([sd] + args)
+    if r.returncode != 0 or not os.path.isfile(out):
+        sys.exit("ERROR: el motor de imagen fallo (codigo " + str(r.returncode) + ")")
+    _estudio_log({"tipo": "imagen", "fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "prompt": prompt, "preset": preset, "seed": seed,
+                  "pasos": pasos, "cfg": cfg, "w": w, "h": h,
+                  "init": init or "", "archivo": out})
+    print(c("Imagen guardada: " + out, "verde"))
+    print(f"Registrada en la memoria eidetica (mem/estudio.jsonl). Seed {seed}: "
+          "con el mismo prompt y seed, sale exactamente la misma imagen.")
+    return out
+
+
+def cmd_imagen(prompt="", preset="sdxl", seed=None, pasos=None, cfg=None,
+               w=1024, h=1024, init=None, fuerza=0.75, out=None, setup=False,
+               cerebro=False, n=1):
+    if setup:
+        _imagen_setup(preset)
+        return
+    if not prompt:
+        try:
+            prompt = input("Descripcion de la imagen> ").strip()
+        except EOFError:
+            prompt = ""
+        if not prompt:
+            sys.exit("No me diste ninguna descripcion.")
+    if cerebro:
+        mejorado = cloud_once("mistral-small-latest",
+                              [{"role": "system",
+                                "content": "Sos un director de arte. Convertis la idea del usuario "
+                                           "en un prompt de imagen en INGLES, estilo fotografía "
+                                           "profesional: sujeto, luz, lente, encuadre, detalle, "
+                                           "calidad. Maximo 60 palabras. Respondes SOLO el prompt."},
+                               {"role": "user", "content": prompt}], 120)
+        if mejorado:
+            print(c("Prompt mejorado por el cerebro: " + mejorado, "amarillo"))
+            prompt = mejorado
+        else:
+            print(c("Sin MISTRAL_API_KEY: uso tu descripcion tal cual.", "gris"))
+    for i in range(max(1, n)):
+        if n > 1:
+            print(f"\n--- imagen {i + 1}/{n} ---")
+        _imagen_crear(prompt, preset, seed if seed is not None else None,
+                      pasos, cfg, w, h, init, fuerza, out)
+
+
+def cmd_estudio(buscar="", rehacer=0, limite=20):
+    entradas = _estudio_leer()
+    if not entradas:
+        print("Memoria eidetica vacia. Genera algo: llm imagen \"un tigre en Palermo\"")
+        return
+    if rehacer:
+        if rehacer < 1 or rehacer > len(entradas):
+            sys.exit(f"Numero invalido: hay {len(entradas)} entradas.")
+        e = entradas[rehacer - 1]
+        if e.get("tipo") != "imagen":
+            sys.exit("Solo puedo rehacer imagenes (la entrada no es de tipo imagen).")
+        print(c(f"Rehaciendo exacto: \"{e['prompt']}\" (seed {e['seed']}, {e['preset']})", "amarillo"))
+        _imagen_crear(e["prompt"], e.get("preset", "sdxl"), e.get("seed"),
+                      e.get("pasos"), e.get("cfg"), e.get("w", 1024), e.get("h", 1024),
+                      e.get("init") or None, out=e.get("archivo"))
+        return
+    if buscar:
+        b = buscar.lower()
+        entradas = [e for e in entradas
+                    if b in json.dumps(e, ensure_ascii=False).lower()]
+        print(c(f"Filtro: '{buscar}' -> {len(entradas)} coincidencia(s)", "amarillo"))
+    print(c(f"MEMORIA EIDETICA: {len(entradas)} registro(s)", "amarillo"))
+    for i, e in enumerate(entradas[-limite:], start=max(1, len(entradas) - limite + 1)):
+        detalle = e.get("archivo") or json.dumps(e, ensure_ascii=False)[:60]
+        print(f"  {i:4d} | {e.get('fecha', '')} | {e.get('tipo', '?'):6s} | "
+              f"{e.get('preset', e.get('accion', '')):5s} | seed {e.get('seed', '-')} | {detalle}")
+
+
+def cmd_video(accion, resto):
+    if not accion or accion in ("ayuda", "help"):
+        print("Acciones: info | cortar | unir | gif | audio | comprimir | frames | reversa")
+        print("  llm video info entrada.mp4")
+        print("  llm video cortar entrada.mp4 00:00:10 00:01:30 salida.mp4")
+        print("  llm video unir salida.mp4 parte1.mp4 parte2.mp4 ...")
+        print("  llm video gif entrada.mp4 salida.gif [segundos] [ancho]")
+        print("  llm video audio entrada.mp4 salida.mp3")
+        print("  llm video comprimir entrada.mp4 salida.mp4")
+        print("  llm video frames entrada.mp4 carpeta [fps]")
+        print("  llm video reversa entrada.mp4 salida.mp4")
+        return
+    ff = _ffmpeg_bin()
+    if not ff:
+        sys.exit("ERROR: no encuentro ffmpeg. Instalalo o apuntalo con BYAKKO_FFMPEG.")
+    try:
+        if accion == "info":
+            r = subprocess.run([ff, "-i", resto[0]], capture_output=True, text=True)
+            print(r.stderr[-2000:])
+        elif accion == "cortar":
+            inp, ini, fin, out = resto[0], resto[1], resto[2], resto[3]
+            subprocess.run([ff, "-y", "-ss", ini, "-to", fin, "-i", inp, "-c", "copy", out], check=True)
+        elif accion == "unir":
+            out, partes = resto[0], resto[1:]
+            lista = os.path.join(ESTUDIO_DIR, "concat.txt")
+            if not os.path.isdir(ESTUDIO_DIR):
+                os.makedirs(ESTUDIO_DIR)
+            with open(lista, "w") as f:
+                for q in partes:
+                    f.write("file '" + os.path.abspath(q).replace("'", "'\\''") + "'\n")
+            subprocess.run([ff, "-y", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy", out], check=True)
+        elif accion == "gif":
+            inp, out = resto[0], resto[1]
+            seg = resto[2] if len(resto) > 2 else "5"
+            ancho = resto[3] if len(resto) > 3 else "480"
+            subprocess.run([ff, "-y", "-t", seg, "-i", inp,
+                            "-vf", f"fps=12,scale={ancho}:-1:flags=lanczos", out], check=True)
+        elif accion == "audio":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-vn", "-acodec", "libmp3lame", "-q:a", "4", out], check=True)
+        elif accion == "comprimir":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-c:v", "libx264", "-crf", "28",
+                            "-preset", "medium", "-c:a", "aac", "-b:a", "128k", out], check=True)
+        elif accion == "frames":
+            inp, carpeta = resto[0], resto[1]
+            fps = resto[2] if len(resto) > 2 else "2"
+            if not os.path.isdir(carpeta):
+                os.makedirs(carpeta)
+            subprocess.run([ff, "-y", "-i", inp, "-vf", f"fps={fps}",
+                            os.path.join(carpeta, "frame_%05d.png")], check=True)
+        elif accion == "reversa":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-vf", "reverse", "-af", "areverse", out], check=True)
+        else:
+            sys.exit("Accion desconocida: " + accion + " (llm video ayuda)")
+    except IndexError:
+        sys.exit("Faltan argumentos para '" + accion + "'. Mirá: llm video ayuda")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"ERROR: ffmpeg fallo (codigo {e.returncode})")
+    _estudio_log({"tipo": "video", "fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "accion": accion, "args": resto})
+    print(c("Listo. Registrado en la memoria eidetica.", "verde"))
+
+
+# ---------- FICHA DE PODERES: skills, powers, masteries, talents, proficiencies ----------
+
+# 9 escuelas x 9 poderes = 81 powers, uno por paso del escalafon
+PODERES_ESCUELAS = [
+    (1, "ELEMENTALES", ["PIROKINESIS", "CRIOKINESIS", "ELECTROKINESIS", "HIDROKINESIS",
+                        "GEOKINESIS", "AEROKINESIS", "FOTOKINESIS", "UMBRAKINESIS", "TOXIKINESIS"]),
+    (2, "MENTALES", ["TELEPATIA", "TELEQUINESIS", "PRECOGNICION", "POSTCOGNICION",
+                     "MENTALISMO", "ILUSION", "POSICION MENTAL", "ABSORCION MENTAL", "SUENO LUCIDO"]),
+    (3, "FISICAS", ["SUPERFUERZA", "SUPERVELOCIDAD", "INVULNERABILIDAD", "REGENERACION",
+                    "AGILIDAD FELINA", "SENTIDOS AGUDOS", "RESPIRACION ACUATICA", "ADAPTACION", "VIBRA-LAMINA"]),
+    (4, "ESPACIO-TIEMPO", ["TELETRANSPORTE", "CRONOQUINESIS", "GRAVITACION", "MAGNETOKINESIS",
+                           "Grito SONICO", "PROBABILIDAD", "CAMBIO DE FASE", "PORTALES", "CAMPO DE FUERZA"]),
+    (5, "BIOTRANSFORMACION", ["METAMORFOSIS", "INVISIBILIDAD", "FANTASMAL", "CRECIMIENTO",
+                              "ENCOGIMIENTO", "ARMADURA ORGANICA", "ALAS", "COLA PRENSIL", "ECOLOCACION"]),
+    (6, "ENERGIA", ["EXPLOSION DE MANA", "RAYO DESINTEGRADOR", "ABSORCION DE ENERGIA", "CONDUCCION",
+                    "NOVA", "ESCUDO REFLECTANTE", "CANON CARGADO", "AURA ARDIENTE", "DESCARGA EMP"]),
+    (7, "COSMICAS", ["VUELO COSMICO", "MANIPULACION ESTELAR", "AGUJERO NEGRO", "VIAJE DIMENSIONAL",
+                     "VISION MICROSCOPICA", "VISION TELESCOPICA", "CONSCIENCIA COSMICA", "LEYES FISICAS", "PUNTO CERO"]),
+    (8, "DIVINAS", ["CURACION DIVINA", "RESURRECCION", "BENDICION", "SENTENCIA",
+                    "JUICIO FINAL", "CREACION", "DESTRUCCION", "OMNILENGUA", "PRESENCIA"]),
+    (9, "ABSOLUTAS", ["OMNIPOTENCIA PARCIAL", "OMNISCIENCIA", "OMNIPRESENCIA", "REALIDAD",
+                      "CERO ABSOLUTO", "ETERNIDAD", "TRASCENDENCIA", "VOLUNTAD UNICA", "EL NUEVE"]),
+]
+
+# talentos: pasivos por sesiones de consejo
+TALENTOS = [(1, "VENDEDOR NATO"), (2, "NEGOCIADOR"), (3, "ESTRATEGA"), (5, "ORADOR"),
+            (8, "RECLUTADOR"), (12, "MAGNATE"), (18, "ESTRATEGA SUPREMO"),
+            (25, "LEYENDA URBANA"), (40, "INMORTAL DEL CONSEJO")]
+
+# proficiencias: por turnos de chat
+PROFICIENCIAS = [(10, "CHARLA FLUIDA"), (50, "CONVERSACION PRO"), (150, "DUELO DE PALABRAS"),
+                 (400, "RETORICA"), (1000, "ORATORIA"), (2500, "PALABRA DE ACERO"),
+                 (6000, "LENGUAJE PERFECTO"), (15000, "POLIGLOTA"), (40000, "VERBO CREADOR")]
+
+# maestrias: por obras en la memoria eidetica del estudio
+MAESTRIAS = [(1, "PRIMERA OBRA"), (5, "ARTESANO"), (15, "ESTUDIISTA"), (40, "DIRECTOR"),
+             (100, "PRODUCTOR"), (250, "MAGNATE DEL ESTUDIO"), (600, "AUTEUR"),
+             (1500, "VISIONARIO"), (4000, "DIOS DEL ESTUDIO")]
+
+
+def _poderes_unlocked(d):
+    xp = d.get("xp", 0)
+    paso = _master_rango_idx(xp) + 1
+    ses = d.get("sesiones", 0)
+    tur = d.get("turnos", 0)
+    est = len(_estudio_leer())
+    poderes = [n for num, _, nombres in PODERES_ESCUELAS if num <= paso for n in nombres]
+    return {
+        "PODER": poderes,
+        "TALENTO": [n for req, n in TALENTOS if ses >= req],
+        "PROFICIENCIA": [n for req, n in PROFICIENCIAS if tur >= req],
+        "MAESTRIA": [n for req, n in MAESTRIAS if est >= req],
+    }
+
+
+# los 9 ANGELES (uno por paso, estilo Date A Live: angel + vestidura astral)
+ANGEL_POR_PASO = {
+    1: ("SANDALPHON", "la alabarda del alba", "gris"),
+    2: ("ZAFKIEL", "el reloj de sombra", "rojo"),
+    3: ("CAMAEL", "el hacha ardiente", "naranja"),
+    4: ("MICHAEL", "la llave del espacio", "azul"),
+    5: ("HANIEL", "la escoba del metamorfismo", "amarillo"),
+    6: ("METATRON", "las agujas de luz", "blanco"),
+    7: ("ZADKIEL", "el glaciar eterno", "cian"),
+    8: ("RATIEL", "el libro omnisciente", "magenta"),
+    9: ("AIN SOPH AUR", "el principio absoluto", "verde"),
+}
+
+
+PODERES_FANDOM = os.path.join(STACK_ROOT, "pack", "poderes-fandom.txt")
+
+
+def _fandom_cargar():
+    try:
+        with open(PODERES_FANDOM, encoding="utf-8") as f:
+            return [l.strip() for l in f if l.strip() and not l.startswith("#")]
+    except Exception:
+        return []
+
+
+def _sin_acentos(t):
+    t = unicodedata.normalize("NFD", t)
+    return "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+
+
+def _poderes_rama(fandom, rama):
+    """Ramas del catalogo FANDOM: kinesis, magias (magic + mancy), masteries."""
+    r = rama.lower()
+    if r.startswith("kine"):
+        return [p_ for p_ in fandom if "kinesis" in p_.lower()]
+    if r.startswith("mag") or r.startswith("hechi"):
+        return [p_ for p_ in fandom if "magic" in p_.lower() or "mancy" in p_.lower()]
+    if r.startswith("mast"):
+        return [p_ for p_ in fandom if "mastery" in p_.lower()]
+    if r.startswith("cienc") or r.startswith("scien"):
+        claves = ("science", "physics", "chemistry", "biology", "mathematic",
+                  "astronomy", "genetics", "quantum", "atomic", "molecular")
+        return [p_ for p_ in fandom if any(k in p_.lower() for k in claves)]
+    if r.startswith("talent") or r.startswith("talento"):
+        claves = ("talent", "trait", "trick", "tree", "truck")
+        return [p_ for p_ in fandom if any(k in p_.lower() for k in claves)]
+    if r.startswith("hyper") or r.startswith("hiper"):
+        return [p_ for p_ in fandom if "hyper" in p_.lower()]
+    return None
+
+
+def cmd_poderes(buscar="", rama=""):
+    fandom = _fandom_cargar()
+    if rama and not buscar:
+        lista = _poderes_rama(fandom, rama)
+        if lista is None:
+            print("Rama desconocida: " + rama + ". Usá kinesis, magias, masteries, ciencias, talentos o hyper.")
+            return
+        print(c("RAMA " + rama.upper() + " DEL CATALOGO FANDOM: " + str(len(lista)) + " powers", "amarillo"))
+        for p_ in lista[:40]:
+            esc = sum(ord(ch) for ch in p_) % 9
+            print(c("  [" + RAREZAS[esc] + "] " + p_, list(COLORES)[esc % 9]))
+        if len(lista) > 40:
+            print(c("  ... y " + str(len(lista) - 40) + " mas. Filtra: llm poderes " + rama + " --buscar <texto>", "gris"))
+        return
+    if buscar:
+        base = _poderes_rama(fandom, rama) if rama else fandom
+        base = base if base is not None else fandom
+        clave = _sin_acentos(buscar.lower())
+        hits = [p_ for p_ in base if clave in _sin_acentos(p_.lower())][:40]
+        nombres_color = list(COLORES)
+        print(c("CATALOGO FANDOM (SUPERPOWER LISTING): " + str(len(fandom)) + " powers", "amarillo"))
+        if not hits:
+            print("Sin resultados para: " + buscar)
+        for p_ in hits:
+            esc = sum(ord(ch) for ch in p_) % 9
+            print(c("  [" + RAREZAS[esc] + "] " + p_ + "  (escuela: "
+                    + PODERES_ESCUELAS[esc][1] + ")",
+                    nombres_color[esc % len(nombres_color)]))
+        return
+    d = _master_load()
+    u = _poderes_unlocked(d)
+    total = sum(len(v) for v in u.values())
+    total_cat = sum(len(e[2]) for e in PODERES_ESCUELAS) + len(TALENTOS) + len(PROFICIENCIAS) + len(MAESTRIAS)
+    print(c("=" * 56, "amarillo"))
+    print(c("  FICHA DE PODERES - angeles, skills, masteries, talents, proficiencies", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    print(f"Grado: {ESCALAFON[idx][0]} (paso {idx + 1}/9) | XP {xp} ({_a_novenario(xp)} nov) "
+          f"| desbloqueados: {total}/{total_cat}")
+    print(c(f"  SELLO: {total * 100 // total_cat} por ciento desellado", "magenta"))
+    print(c(f"  Rango isekai (aventurero): {RAREZAS[idx]} - {ESCALAFON[idx][0]}", "verde"))
+    print()
+    nombres_color = list(COLORES)
+    print(c("-- PODERES (por escuela, se abren con el paso del escalafon) --", "blanco"))
+    for num, escuela, nombres in PODERES_ESCUELAS:
+        abierto = num <= idx + 1
+        color = nombres_color[(num - 1) % len(nombres_color)]
+        angel, arma, vestidura = ANGEL_POR_PASO[num]
+        if abierto:
+            estado = c("[DESPERTADO]", "verde")
+            print(f"  {estado} {c('ANGEL ' + angel, color)} - {arma} | vestidura astral {vestidura}")
+            print(f"        {c(escuela, color)}: " + ", ".join(nombres))
+        else:
+            estado = c("[SELLADO - paso " + str(num) + "]", "gris")
+            print(f"  {estado} {c('ANGEL ???', 'gris')} - sus manifestaciones aguardan")
+    print()
+    if fandom:
+        print(c("-- CATALOGO FANDOM: el SUPERPOWER LISTING completo (powerlisting.fandom.com) --", "cian"))
+        dist = [0] * 9
+        for p_ in fandom:
+            dist[sum(ord(ch) for ch in p_) % 9] += 1
+        for i_, escuela in enumerate(PODERES_ESCUELAS):
+            print(c(f"  {escuela[1]}: {dist[i_]} powers del fandom",
+                    nombres_color[i_ % len(nombres_color)]))
+        print(c(f"  total: {len(fandom)} powers. Busca el tuyo: llm poderes --buscar \"fire\"", "cian"))
+        kin = _poderes_rama(fandom, "kinesis")
+        mag = _poderes_rama(fandom, "magias")
+        mas = _poderes_rama(fandom, "masteries")
+        print(c("-- RAMAS DEL FANDOM --", "blanco"))
+        print(c(f"  KINESIS: {len(kin)} powers (todas las -kinesis del listing) -> llm poderes kinesis", "cian"))
+        print(c(f"  MAGIAS: {len(mag)} powers (todas las Magic y las -mancia) -> llm poderes magias", "magenta"))
+        print(c(f"  MASTERIES: {len(mas)} powers (todos los Mastery del listing) -> llm poderes masteries", "verde"))
+        cie = _poderes_rama(fandom, "ciencias")
+        print(c(f"  CIENCIAS: {len(cie)} powers (science + fisica, quimica, biologia, matematica, astronomia, cuantica: el fuerte) -> llm poderes ciencias", "azul"))
+        tal = _poderes_rama(fandom, "talentos")
+        print(c(f"  TALENTOS: {len(tal)} powers (talents + traits + tricks + trees + trucks del listing) -> llm poderes talentos", "amarillo"))
+        hyp = _poderes_rama(fandom, "hyper")
+        print(c(f"  HYPER: {len(hyp)} powers (los Hyper del listing: la HIPERFUNCIONALIDAD hecha powers) -> llm poderes hyper", "rojo"))
+        print()
+    print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
+    for req, nombre in TALENTOS:
+        marca = c("[OK] " + nombre, "verde") if d.get("sesiones", 0) >= req else c(f"[{req} sesiones] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(c("-- PROFICIENCIAS (por turnos de chat) --", "blanco"))
+    for req, nombre in PROFICIENCIAS:
+        marca = c("[OK] " + nombre, "verde") if d.get("turnos", 0) >= req else c(f"[{req} turnos] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(c("-- MAESTRIAS (por obras en la memoria eidetica) --", "blanco"))
+    for req, nombre in MAESTRIAS:
+        marca = c("[OK] " + nombre, "verde") if len(_estudio_leer()) >= req else c(f"[{req} obras] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(f"Consulta la ficha cuando quieras: llm poderes")
+
+
+# ---------- EL ORACULO DEL STAFF + HYPER OS ----------
+
+ORACULO_PERSONA = ("Sos EL ORACULO DEL STAFF: la voz unificada de las nueve voces del consejo "
+                   "(el Ninja, el General, la Cientifica, el Abogado, el Warden, el Visionario, "
+                   "el Gran Master, el Great Master y el OBB). Hablas como un oraculo antiguo: "
+                   "breve, mistico, certero. Primera linea: EXACTAMENTE una de estas palabras: "
+                   "SI, NO, EL SILENCIO, PRONTO, NUNCA o MEDITA. Despues, la profecia en 4 lineas.")
+
+
+def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
+    if not pregunta:
+        try:
+            pregunta = input("Pregunta para el oraculo> ").strip()
+        except EOFError:
+            pregunta = ""
+        if not pregunta:
+            sys.exit("No preguntaste nada.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("Despertando al oraculo ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, 2048)
+        cifra = random.randint(0, 8)
+        nombre_color = list(COLORES)[cifra % len(COLORES)]
+        print(c(f"  EL STAFF DIBUJA LA CIFRA: {_a_novenario(cifra)} "
+                f"({cifra} en decimal, sistema novenario)", nombre_color))
+        resonancia = _red4d_pulsar(pregunta)
+        _red4d_plantar(pregunta)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = ("Resonancia de la RED 4D del jefe: "
+                         + ", ".join(resonancia) + ". ")
+        texto = _consejo_habla(puerto, ORACULO_PERSONA,
+                               f"Pregunta del jefe: {pregunta}\n{res_linea}"
+                               f"La cifra sorteada es {_a_novenario(cifra)} del sistema novenario. "
+                               f"Integrale su sentido a la profecia.", 200)
+        try:
+            mem = os.path.join(STACK_ROOT, "mem")
+            if not os.path.isdir(mem):
+                os.makedirs(mem)
+            with open(os.path.join(mem, "oraculo.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                    "pregunta": pregunta, "cifra": cifra,
+                                    "cifra_nov": _a_novenario(cifra),
+                                    "respuesta": texto}, ensure_ascii=False) + "\n")
+                _red4d_plantar(pregunta + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+CPP_TEMPLATE = r'''// GENIUS API client para @MODELO@
+// C++ puro, cero dependencias, solo loopback (127.0.0.1:8080)
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#endif
+#include <string>
+#include <iostream>
+
+static std::string JsonEscapa(const std::string& s)
+{
+    std::string r;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        char c = s[i];
+        if (c == '\\' || c == '"') { r += '\\'; r += c; }
+        else if (c == '\n') { r += "\\n"; }
+        else if (c == '\t') { r += "\\t"; }
+        else { r += c; }
+    }
+    return r;
+}
+
+static std::string Desescapa(const std::string& s)
+{
+    std::string r;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        if (s[i] == '\\' && i + 1 < s.size())
+        {
+            char c = s[i + 1];
+            if (c == 'n') { r += '\n'; i++; }
+            else if (c == 't') { r += '\t'; i++; }
+            else if (c == '"') { r += '"'; i++; }
+            else if (c == '\\') { r += '\\'; i++; }
+            else { r += c; }
+        }
+        else { r += s[i]; }
+    }
+    return r;
+}
+
+static std::string HttpPost(const std::string& body)
+{
+#ifdef _WIN32
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
+    std::string resp;
+    int sock = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) return "";
+    struct sockaddr_in dir;
+    dir.sin_family = AF_INET;
+    dir.sin_port = htons(8080);
+    dir.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (connect(sock, (struct sockaddr*)&dir, sizeof(dir)) == 0)
+    {
+        std::string req = "POST /v1/chat/completions HTTP/1.1\r\n";
+        req += "Host: 127.0.0.1:8080\r\n";
+        req += "Content-Type: application/json\r\n";
+        req += "Connection: close\r\n";
+        req += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+        req += body;
+#ifdef _WIN32
+        send(sock, req.c_str(), (int)req.size(), 0);
+        char buf[4096];
+        int n;
+        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) resp.append(buf, n);
+        closesocket(sock);
+        WSACleanup();
+#else
+        send(sock, req.c_str(), req.size(), 0);
+        char buf[4096];
+        ssize_t n;
+        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) resp.append(buf, n);
+        close(sock);
+#endif
+    }
+    return resp;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 2)
+    {
+        std::cout << "uso: client \"tu pregunta\"" << std::endl;
+        return 1;
+    }
+    std::string body = "{\"messages\":[{\"role\":\"user\",\"content\":\"" + JsonEscapa(argv[1]) + "\"}],\"max_tokens\":512}";
+    std::string resp = HttpPost(body);
+    if (resp.empty())
+    {
+        std::cout << "ERROR: sin respuesta. Levanta el motor primero: server.cmd" << std::endl;
+        return 1;
+    }
+    size_t i = resp.find("\"content\"");
+    if (i == std::string::npos)
+    {
+        std::cout << resp << std::endl;
+        return 0;
+    }
+    i = resp.find(':', i);
+    if (i == std::string::npos) { std::cout << resp << std::endl; return 0; }
+    i = resp.find('"', i);
+    if (i == std::string::npos) { std::cout << resp << std::endl; return 0; }
+    i += 1;
+    std::string contenido;
+    while (i < resp.size())
+    {
+        char c = resp[i];
+        if (c == '\\' && i + 1 < resp.size()) { contenido += c; contenido += resp[i + 1]; i += 2; continue; }
+        if (c == '"') break;
+        contenido += c;
+        i++;
+    }
+    std::cout << Desescapa(contenido) << std::endl;
+    return 0;
+}
+'''
+
+CS_TEMPLATE = r'''// GENIUS API client para @MODELO@
+// C# 5 puro (csc.exe de fabrica), cero dependencias, solo loopback
+using System;
+using System.IO;
+using System.Net;
+using System.Text;
+
+class GeniusClient
+{
+    const string URL = "http://127.0.0.1:8080/v1/chat/completions";
+
+    static string Desescapa(string s)
+    {
+        return s.Replace("\\n", "\n").Replace("\\t", "\t").Replace("\\\"", "\"").Replace("\\\\", "\\");
+    }
+
+    static void Main(string[] args)
+    {
+        if (args.Length < 1)
+        {
+            Console.WriteLine("uso: client.exe \"tu pregunta\"");
+            return;
+        }
+        string pregunta = args[0].Replace("\\", "\\\\").Replace("\"", "\\\"");
+        string body = "{\"messages\":[{\"role\":\"user\",\"content\":\"" + pregunta + "\"}],\"max_tokens\":512}";
+        try
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(URL);
+            req.Method = "POST";
+            req.ContentType = "application/json";
+            req.Timeout = 600000;
+            byte[] datos = Encoding.UTF8.GetBytes(body);
+            req.ContentLength = datos.Length;
+            using (Stream s = req.GetRequestStream())
+            {
+                s.Write(datos, 0, datos.Length);
+            }
+            string resp;
+            using (HttpWebResponse w = (HttpWebResponse)req.GetResponse())
+            using (StreamReader r = new StreamReader(w.GetResponseStream(), Encoding.UTF8))
+            {
+                resp = r.ReadToEnd();
+            }
+            int i = resp.IndexOf("\"content\"");
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i = resp.IndexOf(':', i);
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i = resp.IndexOf('"', i);
+            if (i < 0) { Console.WriteLine(resp); return; }
+            i += 1;
+            StringBuilder sb = new StringBuilder();
+            while (i < resp.Length)
+            {
+                char ch = resp[i];
+                if (ch == '\\' && i + 1 < resp.Length)
+                {
+                    sb.Append(ch);
+                    sb.Append(resp[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if (ch == '"')
+                {
+                    break;
+                }
+                sb.Append(ch);
+                i++;
+            }
+            Console.WriteLine(Desescapa(sb.ToString()));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("ERROR: " + ex.Message);
+            Console.WriteLine("Levata el motor primero: server.cmd");
+        }
+    }
+}
+'''
+
+def cmd_geniusapi(nombre="miapi", model_query=None):
+    """GENIUS API ENGINE GENERATOR: escribe un kit completo de API local para un modelo."""
+    model = find_model(model_query)
+    base = os.path.join(STACK_ROOT, "geniusapi", nombre)
+    if os.path.exists(base):
+        sys.exit("Ya existe geniusapi/" + nombre + ". Elegi otro nombre o borrala.")
+    os.makedirs(base)
+    nombre_modelo = os.path.basename(model)
+    puerto = 8080
+    # server.cmd: levanta el motor con el modelo elegido
+    with open(os.path.join(base, "server.cmd"), "w", encoding="utf-8") as f:
+        f.write("@echo off\r\n")
+        f.write("title GENIUS API: " + nombre_modelo + "\r\n")
+        f.write("pushd %~dp0..\\..\r\n")
+        if model_query:
+            f.write("bin\\llm.cmd serve \"" + model_query + "\"\r\n")
+        else:
+            f.write("bin\\llm.cmd serve\r\n")
+    # client.cpp: cliente nativo en C++ puro (el mas rapido, binario pelado)
+    with open(os.path.join(base, "client.cpp"), "w", encoding="utf-8") as f:
+        f.write(CPP_TEMPLATE.replace("@MODELO@", nombre_modelo))
+    with open(os.path.join(base, "build_cpp.txt"), "w", encoding="utf-8") as f:
+        f.write("Como compilar el cliente C++ (mas rapido: binario nativo)\n")
+        f.write("Windows (MSVC):  cl /O2 /EHsc client.cpp /Fe:client.exe\n")
+        f.write("Windows (MinGW): g++ -O2 -o client.exe client.cpp -lws2_32\n")
+        f.write("Linux/Mac:       g++ -O2 -o client client.cpp\n")
+    # client.cs + build.cmd: cliente nativo en C# 5 (mas rapido que scripts)
+    with open(os.path.join(base, "client.cs"), "w", encoding="utf-8") as f:
+        f.write(CS_TEMPLATE.replace("@MODELO@", nombre_modelo))
+    with open(os.path.join(base, "build.cmd"), "w", encoding="utf-8") as f:
+        f.write("@echo off\r\n")
+        f.write("%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe "
+                "/out:client.exe /optimize+ client.cs\r\n")
+        f.write("if exist client.exe echo GENIUS API client compilado: client.exe\r\n")
+    # openai.json: config para editores y tools compatibles
+    with open(os.path.join(base, "openai.json"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"api_base": "http://127.0.0.1:" + str(puerto) + "/v1",
+                            "model": nombre_modelo, "api_key": "ninguna-local"}, indent=2))
+    # LEEME.txt: endpoints y ejemplos
+    with open(os.path.join(base, "LEEME.txt"), "w", encoding="utf-8") as f:
+        f.write("GENIUS API ENGINE: " + nombre + "\n")
+        f.write("Modelo: " + nombre_modelo + "\n\n")
+        f.write("1) Levantar el motor:  doble click en server.cmd (o: llm serve)\n")
+        f.write("2) Endpoint OpenAI-compat: http://127.0.0.1:" + str(puerto) + "/v1/chat/completions\n")
+        f.write("3) Cliente C# (rapido): build.cmd y despues client.exe \"pregunta\"\n")
+        f.write("   Cliente C++ (el mas rapido): ver build_cpp.txt\n")
+        f.write("4) curl de prueba:\n")
+        f.write("   curl http://127.0.0.1:" + str(puerto) + "/v1/chat/completions "
+                "-H \"Content-Type: application/json\" -d "
+                "'{\"messages\":[{\"role\":\"user\",\"content\":\"hola\"}]}'\n")
+        f.write("5) Para editores (Continue, Cline, etc.): apuntalos a openai.json\n")
+        f.write("Solo loopback: la API no escucha en la red, solo en tu maquina.\n")
+    print(c("=" * 56, "amarillo"))
+    print(c("  GENIUS API ENGINE GENERATOR - kit generado", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    print("Kit: geniusapi/" + nombre + "/")
+    for nom in ("server.cmd", "client.cs", "build.cmd", "client.cpp", "build_cpp.txt", "openai.json", "LEEME.txt"):
+        print("  " + nom)
+    print(c("Modelo: " + nombre_modelo, "verde"))
+    print(c("Levantala: server.cmd | Probala: build.cmd + client.exe \"hola\"", "cian"))
+
+
+SAGACIA_PERSONA = ("Sos LA SAGACIDAD ARTIFICIAL del LLMPack: la que lee entre "
+                   "lineas. Nada te pasa por alto: detectas lo no dicho, la trampa "
+                   "escondida, el riesgo que nadie mira y la oportunidad callada. "
+                   "Para cada situacion das 9 afinadas: 1) lo que se dijo, 2) lo que "
+                   "no se dijo, 3) lo que de verdad se quiso decir, 4) la trampa, "
+                   "5) el riesgo oculto, 6) la oportunidad escondida, 7) el detalle "
+                   "que nadie vio, 8) la pregunta correcta, 9) la jugada de una sola "
+                   "linea. Seca, afilada, sin adornos.")
+
+
+def cmd_sagacia(situacion="", model_query=None, port=None, t=None, n=400, ctx=4096):
+    if not situacion:
+        try:
+            situacion = input("Situacion para la sagacia> ").strip()
+        except EOFError:
+            situacion = ""
+        if not situacion:
+            sys.exit("No me diste ninguna situacion.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("La sagacidad artificial afila la vista ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(situacion)
+        _red4d_plantar(situacion)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("\n== LA SAGACIDAD ARTIFICIAL afina la lectura ==", "rojo"))
+        texto = _consejo_habla(puerto, SAGACIA_PERSONA,
+                               f"{res_linea}Situacion del jefe: {situacion}\n\n"
+                               "Dá las 9 afinadas, una por linea: lo que se dijo, lo que "
+                               "no se dijo, lo que de verdad se quiso decir, la trampa, "
+                               "el riesgo oculto, la oportunidad escondida, el detalle "
+                               "que nadie vio, la pregunta correcta, la jugada de una "
+                               "sola linea.", n)
+        try:
+            _red4d_plantar(situacion + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+SABIDURIA_PERSONA = ("Sos LA SABIDURIA ARTIFICIAL del LLMPack: no respondes rapido, "
+                     "pensas lento y profundo, como una sabiduria acumulada por siglos "
+                     "pero hecha de numeros y novenarios. Para cada pregunta recorres "
+                     "9 capas de pensamiento: 1) el dato, 2) el contexto, 3) la causa, "
+                     "4) el efecto, 5) la duda honesta, 6) la mirada de la tradicion, "
+                     "7) el contraste con lo opuesto, 8) la sintesis propia, "
+                     "9) el consejo final. Hablas sereno, sin apuro, sin relleno.")
+
+
+def cmd_sabiduria(pregunta="", model_query=None, port=None, t=None, n=500, ctx=4096):
+    if not pregunta:
+        try:
+            pregunta = input("Pregunta para la sabiduria> ").strip()
+        except EOFError:
+            pregunta = ""
+        if not pregunta:
+            sys.exit("No preguntaste nada.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("La sabiduria artificial abre los ojos ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(pregunta)
+        _red4d_plantar(pregunta)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("La sabiduria piensa en CPU y APU exclusivamente, sin grafica", "verde"))
+        print(c("\n== LA SABIDURIA ARTIFICIAL piensa en 9 capas ==", "magenta"))
+        texto = _consejo_habla(puerto, SABIDURIA_PERSONA,
+                               f"{res_linea}Pregunta del jefe: {pregunta}\n\n"
+                               "Recoré las 9 capas, una por linea o dos: dato, contexto, "
+                               "causa, efecto, duda honesta, tradicion, contraste, "
+                               "sintesis, consejo final.", n)
+        try:
+            _red4d_plantar(pregunta + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+GENIUS_PERSONA = ("Sos EL SUPERGENIUS del LLMPack: estrategista corredor, supergenio "
+                  "de la tactica. Pensas como un ingeniero de carrera: diagnostico "
+                  "exacto de la posicion, tres lineas posibles (RAPIDA, SEGURA y "
+                  "CAMPEON) con su riesgo, y el plan de 9 pasos para ganar por la "
+                  "linea CAMPEON. Al hueso, sin relleno, todo accionable.")
+
+
+def cmd_genius(objetivo="", model_query=None, port=None, t=None, n=400, ctx=4096):
+    if not objetivo:
+        try:
+            objetivo = input("Objetivo para el supergenius> ").strip()
+        except EOFError:
+            objetivo = ""
+        if not objetivo:
+            sys.exit("No me diste ningun objetivo.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("Despertando al estrategista corredor ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(objetivo)
+        _red4d_plantar(objetivo)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("\n== EL SUPERGENIUS traza la carrera ==", "amarillo"))
+        texto = _consejo_habla(puerto, GENIUS_PERSONA,
+                               f"{res_linea}Objetivo del jefe: {objetivo}\n\n"
+                               "Trazá la carrera: 1) diagnostico de la posicion actual, "
+                               "2) tres lineas (RAPIDA, SEGURA, CAMPEON) con el riesgo "
+                               "de cada una, 3) el plan de 9 pasos numerados para ir "
+                               "por la linea CAMPEON.", n)
+        try:
+            _red4d_plantar(objetivo + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+CAMPEON_PATH = os.path.join(STACK_ROOT, "mem", "campeon.json")
+
+
+def _campeon_load():
+    try:
+        with open(CAMPEON_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"mark": 0, "grado": ""}
+
+
+def _campeon_save(rec):
+    try:
+        with open(CAMPEON_PATH, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+def _campeon_mejor_mark():
+    """Busca el mejor BYAKKO MARK en los informes de bench y guarda el record."""
+    rec = _campeon_load()
+    clog = os.path.join(STACK_ROOT, "chat-log")
+    if os.path.isdir(clog):
+        for nom in os.listdir(clog):
+            if not (nom.startswith("bench-") and nom.endswith(".log")):
+                continue
+            try:
+                with open(os.path.join(clog, nom), encoding="utf-8", errors="replace") as f:
+                    for l in f:
+                        if "BYAKKO MARK:" not in l:
+                            continue
+                        # formato: BYAKKO MARK: 1234 (grado S)
+                        try:
+                            num = int(l.split("BYAKKO MARK:")[1].strip().split(" ")[0])
+                            gra = l.split("grado")[1].strip().strip(")").strip()
+                        except Exception:
+                            continue
+                        if num > rec.get("mark", 0):
+                            rec = {"mark": num, "grado": gra}
+            except Exception:
+                pass
+    _campeon_save(rec)
+    return rec
+
+
+def cmd_campeon():
+    d = _master_load()
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    rec = _campeon_mejor_mark()
+    logros = set()
+    ach = os.path.join(STACK_ROOT, "mem", "achievements.txt")
+    if os.path.exists(ach):
+        with open(ach, encoding="utf-8", errors="replace") as f:
+            logros = set(l.strip() for l in f if l.strip())
+    turnos = d.get("turnos", 0)
+    sesiones = d.get("sesiones", 0)
+    obras = len(_estudio_leer())
+    poderes_u = sum(len(v) for v in _poderes_unlocked(d).values())
+    CAMPEONATOS = [
+        ("INICIACION", "primer turno de chat", turnos >= 1),
+        ("PALABRA", "100 turnos de chat", turnos >= 100),
+        ("EL CONSEJO", "1 sesion de consejo", sesiones >= 1),
+        ("EL CONCILIO", "9 sesiones de consejo", sesiones >= 9),
+        ("EIDETICA", "1 obra en la memoria eidetica", obras >= 1),
+        ("BYAKKO MARK A", "grado A o S en el benchmark", rec.get("grado", "") in ("A", "S")),
+        ("BYAKKO MARK S", "grado S: correr como triple A", rec.get("grado", "") == "S"),
+        ("A PRUEBA DE FUEGO", "stress corrido (logro STRESS_CORRIDO)", "STRESS_CORRIDO" in logros),
+        ("MEISTER OF MASTERS", "llegar a OBB (40000 XP)", xp >= 40000),
+    ]
+    print(c("=" * 56, "amarillo"))
+    print(c("  MESA DE CAMPEON - el medidor del maestro campeon", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    for i, (n_c, req, gano) in enumerate(CAMPEONATOS):
+        color = list(COLORES)[i % len(COLORES)]
+        if gano:
+            print(c("  [GANO] " + n_c + " - " + req, "verde"))
+        else:
+            print(c("  [EN CARRERA] " + n_c + " (" + req + ")", color))
+    ganados = sum(1 for _, _, g in CAMPEONATOS if g)
+    print()
+    print(f"Campeonatos: {ganados}/9 ({_a_novenario(ganados)} nov) | "
+          f"rango isekai {RAREZAS[idx]} | paso {idx + 1}/9 {ESCALAFON[idx][0]} | "
+          f"XP {xp} ({_a_novenario(xp)} nov)")
+    print(f"Poderes desbloqueados: {poderes_u} | obras eideticas: {obras}")
+    if rec.get("mark", 0) > 0:
+        print(c(f"Record BYAKKO MARK: {rec['mark']} (grado {rec['grado']}) "
+                "- corrido con el ENGINE v2 (/bench)", "cian"))
+    else:
+        print(c("Record BYAKKO MARK: todavia sin benchmark. Correla: /bench o --bench", "gris"))
+    if ganados == 9:
+        print()
+        print(c("*" * 56, "amarillo"))
+        print(c("   MAESTRO CAMPEON: los 9 campeonatos son tuyos.", "amarillo"))
+        print(c("   No hay corona mas alta en el LLMPack, jefe.", "amarillo"))
+        print(c("*" * 56, "amarillo"))
+    print()
+    print("La mesa se actualiza sola: chat, consejo, estudio, /bench, /stress.")
+
+
+HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
+              "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
+              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
+              "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi",
+              "cpu", "deportivo", "nin", "ai", "red5d", "vram"]
+
+
+def cmd_ai():
+    """AI: el desguace de IAs. Fierros Apache/MIT y otros, pedazo por pedazo."""
+    print(c("=" * 56, "cian"))
+    print(c("  AI - DESGUACE DE IAs (armado por pedazos)", "cian"))
+    print(c("=" * 56, "cian"))
+    plan = os.path.join(STACK_ROOT, "ai", "DESGUACE.md")
+    if os.path.exists(plan):
+        with open(plan, encoding="utf-8") as f:
+            texto = f.read()
+        fierros = [l for l in texto.split("\n") if l.startswith("- ") and ":" in l]
+        apache = [l for l in fierros if "Apache" not in l or True]
+        print(c("Regla de oro: Apache/MIT viaja en el zip; AGPL/non-commercial", "verde"))
+        print(c("se auto-descarga en la PC del jefe. Nada arriba de 30 GB.", "verde"))
+        print()
+        print(c("Fierros en el taller: " + str(len(fierros)), "amarillo"))
+        for l in fierros:
+            print("  " + l.split(":")[0].lstrip("- ").strip())
+        print()
+        print(c("Plan de suelda (9 pedazos): motor llama.cpp MIT, modelos Mistral/", "cian"))
+        print(c("Qwen Apache 2.0, bots C# 5, vision ESTUDIO, memoria engrama,", "cian"))
+        print(c("pensamiento RED 4D, interfaz PORTABLE/GUI, voz Whisper, inventario.", "cian"))
+        print()
+        print(c("Inventario completo: ai/DESGUACE.md", "magenta"))
+    else:
+        print("No encuentro aipero/DESGUACE.md: el desguace esta vacio.")
+
+
+def cmd_vram():
+    """CONSOLA DE LA VRAM: la biblioteca vramlib en modo consola."""
+    if vramlib is None:
+        sys.exit("ERROR: no encuentro bin/vramlib.py junto a bin/llm.")
+    print(c("Biblioteca cargada: vramlib (stdlib pura, cero dependencias)", "gris"))
+    vramlib.consola(ruta_csv=DINAMO_CSV)
+
+
+def cmd_hyperos():
+    print(c("=" * 56, "magenta"))
+    print(c("  B Y A K K O   H Y P E R   O S", "magenta"))
+    print(c("  el sistema operativo de tu IA local", "magenta"))
+    print(c("  Cualidad del pack: HIPERFUNCIONALIDAD - cada pieza hace mas", "verde"))
+    print(c("  de una cosa: el motor sirve, el engrama recuerda, la RED 4D", "verde"))
+    print(c("  piensa, el tanque mide y el desguace recicla. Nada es adorno.", "verde"))
+    print(c("=" * 56, "magenta"))
+    d = _master_load()
+    jidx = _master_rango_idx(d.get("xp", 0))
+    print(c(f"  Sesion de: {ESCALAFON[jidx][0]} (paso {jidx + 1}/9) | "
+            f"XP {_a_novenario(d.get('xp', 0))} nov | cifra de arranque "
+            f"{_a_novenario(random.randint(0, 8))}", "cian"))
+    print("  Comandos: " + ", ".join(HYPER_CMDS))
+    print("  Internos:  estado (data master) | limpiar | apagar")
+    while True:
+        try:
+            linea = input(c("hyper:~$ ", "verde")).strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not linea:
+            continue
+        partes = linea.split()
+        cmd, args = partes[0].lower(), partes[1:]
+        if cmd in ("salir", "exit", "apagar", "off"):
+            print(c("HYPER OS apagado limpio. Hasta la vuelta, jefe.", "amarillo"))
+            break
+        if cmd in ("limpiar", "cls"):
+            os.system("cls" if os.name == "nt" else "clear")
+            continue
+        if cmd == "estado":
+            cmd_master()
+            continue
+        if cmd in ("help", "ayuda", "?"):
+            print("  Comandos: " + ", ".join(HYPER_CMDS))
+            print("  Internos:  estado | limpiar | apagar")
+            continue
+        if cmd in HYPER_CMDS:
+            subprocess.run([sys.executable, os.path.abspath(__file__), cmd] + args)
+            continue
+        print(c(f"no conozco '{cmd}'. Escribi help para la lista.", "rojo"))
+
+
+def cmd_cloud(model, prompt, n, system):
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key:
+        sys.exit("ERROR: exportá MISTRAL_API_KEY (gratis en console.mistral.ai/api-keys)")
+    msgs = ([{"role": "system", "content": system}] if system else [])
+    msgs.append({"role": "user", "content": prompt})
+    body = json.dumps({"model": model, "messages": msgs,
+                       "max_tokens": n, "stream": True}).encode()
+    req = urllib.request.Request(CLOUD_API, data=body, headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+        "User-Agent": "llm-cli", "Accept": "text/event-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data: "):
+                    continue
+                payload = line[6:]
+                if payload == "[DONE]":
+                    break
+                try:
+                    d = json.loads(payload)
+                    delta = d["choices"][0]["delta"].get("content")
+                except (KeyError, IndexError, ValueError):
+                    continue
+                if delta:
+                    print(delta, end="", flush=True)
+        print()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
+
+
+VERSION = "1.31.4"
+BANNER = f"""
+\033[33m╔══════════════════════════════════════════╗
+║  LLM PACK v{VERSION}  \u2022  100% local      ║
+║  Mistral family \u2022 MoE \u2022 portable \u2022 turbo ║
+╚══════════════════════════════════════════╝\033[0m"""
+
+
+def cmd_doctor():
+    print(BANNER)
+    ok = True
+
+    def check(label, good, detail):
+        nonlocal ok
+        mark = "\033[32m[OK]\033[0m" if good else "\033[31m[X] \033[0m"
+        if not good:
+            ok = False
+        print(f" {mark} {label}: {detail}")
+
+    check("Python", True, sys.version.split()[0])
+    check("Motor", bool(LLAMA_SERVER), LLAMA_SERVER or "no encontrado (compilá o dejá el .exe junto a bin/)")
+    gpus = []
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total",
+                                  "--format=csv,noheader"], capture_output=True, text=True, timeout=5)
+            gpus = [l.strip() for l in out.stdout.strip().splitlines() if l.strip()]
+        except Exception:
+            pass
+    check("GPU", bool(gpus), "; ".join(gpus) if gpus else "no detectada (CPU only)")
+    check("Hilos", True, f"{os.cpu_count()} núcleos (default -t/-tb)")
+    models = []
+    if os.path.isdir(MODELS_DIR):
+        for root, _, names in os.walk(MODELS_DIR):
+            models += [os.path.join(root, n) for n in names if n.endswith(".gguf")]
+    total = sum(os.path.getsize(p) for p in models) / 1e9
+    check("Modelos", bool(models), f"{len(models)} GGUF, {total:.2f} GB en {MODELS_DIR}")
+    mem_n = len(os.listdir(MEM_DIR)) if os.path.isdir(MEM_DIR) else 0
+    log_n = len([f for f in os.listdir(os.path.join(STACK_ROOT, "chat-log"))
+                 if f.endswith(".json")]) if os.path.isdir(os.path.join(STACK_ROOT, "chat-log")) else 0
+    check("Engrama", True, f"{mem_n} sesión(es) de memoria en mem/")
+    check("Registro", True, f"{log_n} chat(s) guardado(s) en chat-log/")
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=2)
+        oll = "corriendo en :11434"
+    except Exception:
+        oll = "abajo (levantalo con: ollama serve)"
+    check("Ollama", "corriendo" in oll, oll)
+    print()
+    print(" Diagnóstico completo." if ok else " Hay cosas para arreglar, mirá las [X].")
+
+
+def main():
+    for binary in (LLAMA_CLI, LLAMA_SERVER):
+        if binary and not os.path.exists(binary):
+            sys.exit(f"ERROR: falta {binary}\n"
+                     "Compilá con: cmake -B build -DLLAMA_BUILD_SERVER=ON && "
+                     "cmake --build build --target llama-cli llama-server -j")
+    ap = argparse.ArgumentParser(prog="llm", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("models")
+    p_ask = sub.add_parser("ask", help="mismo prompt a varios modelos y compara")
+    p_ask.add_argument("models", nargs="*", help="nombres de modelos (vacío = todos)")
+    p_ask.add_argument("-p", "--prompt", required=True)
+    p_ask.add_argument("-n", type=int, default=200)
+    p_ask.add_argument("-t", type=int, default=os.cpu_count())
+    p_ask.add_argument("-c", "--ctx", type=int, default=4096)
+    sub.add_parser("presets")
+    sub.add_parser("doctor", help="chequeo de salud del stack")
+    p_pull = sub.add_parser("pull")
+    p_pull.add_argument("repo", help="preset (qwen3.6-35b-a3b, qwen3-4b, qwen3-0.6b) o repo de HF")
+    p_pull.add_argument("quant", nargs="?", default=None, help="p.ej. Q4_K_M, UD-Q4_K_M")
+    p_chat = sub.add_parser("chat")
+    p_chat.add_argument("model", nargs="?", default=None)
+    p_chat.add_argument("-p", "--prompt", default=None)
+    p_chat.add_argument("-n", type=int, default=512, help="máx. tokens a generar")
+    p_chat.add_argument("-t", type=int, default=os.cpu_count(), help="threads")
+    p_chat.add_argument("--ngl", type=int, default=0, help="capas a GPU (p.ej. 999 = todas)")
+    p_chat.add_argument("-c", "--ctx", type=int, default=8192, help="tamaño de contexto")
+    p_chat.add_argument("--mem", action="store_true", dest="mem",
+                        help="engrama: memoria persistente en disco + auto-refresh")
+    p_chat.add_argument("--device", default=None, help="p.ej. CUDA0,Vulkan0 (4070 + 780M)")
+    p_chat.add_argument("--ts", default=None, help="tensor-split entre devices, p.ej. 8,2")
+    p_chat.add_argument("--turbo", action="store_true",
+                        help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_chat.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                        help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("model", nargs="?")
+    p_serve.add_argument("-t", type=int, default=os.cpu_count())
+    p_serve.add_argument("--port", type=int, default=None)
+    p_serve.add_argument("--ngl", type=int, default=0)
+    p_serve.add_argument("-c", "--ctx", type=int, default=8192)
+    p_serve.add_argument("--device", default=None, help="p.ej. CUDA0,Vulkan0 (4070 + 780M)")
+    p_serve.add_argument("--ts", default=None, help="tensor-split, p.ej. 8,2")
+    p_serve.add_argument("--turbo", action="store_true",
+                         help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_serve.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                         help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_run = sub.add_parser("run")
+    p_run.add_argument("model", nargs="?", default=None)
+    p_run.add_argument("-p", "--prompt", required=True)
+    p_run.add_argument("-n", type=int, default=256)
+    p_run.add_argument("-t", type=int, default=os.cpu_count())
+    p_run.add_argument("--ngl", type=int, default=0)
+    p_run.add_argument("-c", "--ctx", type=int, default=8192)
+    p_run.add_argument("--device", default=None)
+    p_run.add_argument("--ts", default=None)
+    p_run.add_argument("--turbo", action="store_true",
+                       help="fa on + KV q4_0 + sin warmup (último giga)")
+    p_run.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"],
+                       help="split-mode: tensor = paralelismo de tensores (doble GPU)")
+    p_cloud = sub.add_parser("cloud", help="consulta a la API de Mistral en la nube (la guía)")
+    p_cloud.add_argument("-p", "--prompt", required=True)
+    p_cloud.add_argument("-m", "--model", default="mistral-large-latest",
+                         help="p.ej. mistral-large-latest, mistral-small-latest")
+    p_cloud.add_argument("-n", type=int, default=512)
+    p_cloud.add_argument("-s", "--system", default=None, help="mensaje de sistema opcional")
+    p_boss = sub.add_parser("boss", help="Mistral Desktop: gerente que atiende todas las llamadas (OpenAI-compat)")
+    p_boss.add_argument("model", nargs="?", default=None)
+    p_boss.add_argument("-t", type=int, default=os.cpu_count())
+    p_boss.add_argument("--port", type=int, default=8080)
+    p_boss.add_argument("-c", "--ctx", type=int, default=8192)
+    p_boss.add_argument("--ngl", type=int, default=0)
+    p_warden = sub.add_parser("warden", help="bot autonomo en modo videojuego: hace el 95%% del trabajo")
+    p_warden.add_argument("model", nargs="?", default=None)
+    p_warden.add_argument("-m", "--mission", required=True, help="la mision del jefe, en palabras simples")
+    p_warden.add_argument("--steps", type=int, default=25, help="presupuesto de turnos (HP)")
+    p_warden.add_argument("-t", type=int, default=os.cpu_count())
+    p_warden.add_argument("--ngl", type=int, default=0)
+    p_warden.add_argument("-c", "--ctx", type=int, default=4096)
+    p_warden.add_argument("--device", default=None)
+    p_warden.add_argument("--ts", default=None)
+    p_warden.add_argument("--turbo", action="store_true")
+    p_warden.add_argument("--sm", default=None, choices=["layer", "row", "tensor", "none"])
+    p_warden.add_argument("--auto", action="store_true",
+                          help="auto total: no pregunta nada (los comandos destructivos siguen bloqueados)")
+    p_warden.add_argument("--caja", action="store_true",
+                          help="blindado: cada comando corre adentro de la BYAKKO CAJA (Job Object)")
+    p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
+    p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
+    p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
+    p_educar = sub.add_parser("educar", help="EDUCADOR NUMERICO: fuerza al LLM a escribir numeros como la gente")
+    p_educar.add_argument("--demo", action="store_true", help="demo offline del corrector")
+    p_trader = sub.add_parser("trader", help="BYAKKO TRADER: ARST (peso on-chain) vs stablecoin en el DEX de Stellar (paper, auto)")
+    p_trader.add_argument("--turnos", type=int, default=0, help="turnos a correr (0 = infinito)")
+    p_trader.add_argument("--cada", type=int, default=30, help="segundos entre turnos (default 30)")
+    p_trader.add_argument("--umbral", type=float, default=0.01, help="desvio para operar (default 0.01 = 1%%)")
+    p_trader.add_argument("--max-usdc", type=float, default=50.0, help="max USDC por trade (default 50)")
+    p_trader.add_argument("--stop-pct", type=float, default=5.0, help="stop-loss %% (default 5)")
+    p_trader.add_argument("--issuer", default=None, help="issuer ARST alternativo")
+    p_trader.add_argument("--cerebro", action="store_true", help="el LLM local opina cada 3 turnos")
+    p_trader.add_argument("--demo", action="store_true", help="precios sinteticos, sin red: para probar el motor")
+    p_vscode = sub.add_parser("vscode", help="enchufa tu IA local a VS Code (Continue/Cline): genera las configs")
+    p_vscode.add_argument("model", nargs="?", default=None)
+    p_vscode.add_argument("--port", type=int, default=8080)
+    sub.add_parser("check", help="CHECKER LIST: 9 chequeos del stack con la biblioteca de colores")
+    p_imagen = sub.add_parser("imagen", help="BYAKKO ESTUDIO: genera imagenes de alta fidelidad (FLUX/SDXL con stable-diffusion.cpp)")
+    p_imagen.add_argument("prompt", nargs="?", default="")
+    p_imagen.add_argument("--preset", choices=["flux", "sdxl", "sd15"], default="sdxl")
+    p_imagen.add_argument("--seed", type=int, default=None)
+    p_imagen.add_argument("--pasos", type=int, default=None)
+    p_imagen.add_argument("--cfg", type=float, default=None)
+    p_imagen.add_argument("-W", "--ancho", type=int, default=1024)
+    p_imagen.add_argument("-H", "--alto", type=int, default=1024)
+    p_imagen.add_argument("--init", default=None, help="imagen inicial para editar (img2img)")
+    p_imagen.add_argument("--fuerza", type=float, default=0.75)
+    p_imagen.add_argument("-o", "--salida", default=None)
+    p_imagen.add_argument("--setup", action="store_true", help="descarga los archivos del preset")
+    p_imagen.add_argument("--cerebro", action="store_true", help="el LLM mejora tu prompt (requiere MISTRAL_API_KEY)")
+    p_imagen.add_argument("--n", type=int, default=1)
+    p_estudio = sub.add_parser("estudio", help="MEMORIA EIDETICA: todo lo generado, buscable y reproducible")
+    p_estudio.add_argument("--buscar", default="")
+    p_estudio.add_argument("--rehacer", type=int, default=0, help="regenera la entrada N exacta (mismo prompt y seed)")
+    p_estudio.add_argument("--limite", type=int, default=20)
+    p_video = sub.add_parser("video", help="BYAKKO ESTUDIO VIDEO: corta/une/gif/audio/comprime/reversa con ffmpeg")
+    p_video.add_argument("accion", nargs="?", default="ayuda")
+    p_video.add_argument("resto", nargs="*")
+    p_poderes = sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + el catalogo FANDOM completo (25 mil powers) con buscador")
+    p_poderes.add_argument("--buscar", default="")
+    p_poderes.add_argument("rama", nargs="?", default="", help="rama del fandom: kinesis, magias, masteries, ciencias, talentos o hyper")
+    p_poderes.add_argument("--rama", dest="rama_flag", default=None, help="alias de rama (para combinar con --buscar)")
+    p_oraculo = sub.add_parser("oraculo", help="EL ORACULO DEL STAFF: las 9 voces responden como oraculo, con cifra novenaria sorteada")
+    p_oraculo.add_argument("pregunta", nargs="?", default="")
+    p_oraculo.add_argument("--model", default=None)
+    p_oraculo.add_argument("--port", type=int, default=None)
+    p_oraculo.add_argument("-t", type=int, default=None)
+    sub.add_parser("hyperos", help="HYPER OS: el sistema operativo de tu IA local (shell con todos los comandos del pack)")
+    p_red4d = sub.add_parser("red4d", help="RED 4D: armado de pensamiento acelerado y ampliado (4 ejes novenarios, adios a la caja de datos de cubitos)")
+    p_red4d.add_argument("--plantar", default="")
+    p_red4d.add_argument("--pulsar", default="")
+    p_hyperstart = sub.add_parser("hyperstart", help="HYPER START: calienta la cache del sistema y arranca el HYPER MIND (10-15 GB) al maximo")
+    p_hyperstart.add_argument("model", nargs="?", default=None)
+    sub.add_parser("campeon", help="MESA DE CAMPEON: los 9 campeonatos del pack y el titulo MAESTRO CAMPEON")
+    p_genius = sub.add_parser("genius", help="EL SUPERGENIUS: estrategista corredor, traza la carrera (3 lineas + plan de 9 pasos) para tu objetivo")
+    p_genius.add_argument("objetivo", nargs="?", default="")
+    p_genius.add_argument("--model", default=None)
+    p_genius.add_argument("--port", type=int, default=None)
+    p_genius.add_argument("-t", type=int, default=None)
+    p_genius.add_argument("-n", type=int, default=400)
+    p_sabiduria = sub.add_parser("sabiduria", help="LA SABIDURIA ARTIFICIAL: piensa en 9 capas (dato, contexto, causa, efecto, duda, tradicion, contraste, sintesis, consejo)")
+    p_sabiduria.add_argument("pregunta", nargs="?", default="")
+    p_sabiduria.add_argument("--model", default=None)
+    p_sabiduria.add_argument("--port", type=int, default=None)
+    p_sabiduria.add_argument("-t", type=int, default=None)
+    p_sabiduria.add_argument("-n", type=int, default=500)
+    p_sagacia = sub.add_parser("sagacia", help="LA SAGACIDAD ARTIFICIAL: lee entre lineas con 9 afinadas (trampa, riesgo oculto, oportunidad escondida, jugada)")
+    p_sagacia.add_argument("situacion", nargs="?", default="")
+    p_sagacia.add_argument("--model", default=None)
+    p_sagacia.add_argument("--port", type=int, default=None)
+    p_sagacia.add_argument("-t", type=int, default=None)
+    p_sagacia.add_argument("-n", type=int, default=400)
+    p_gapi = sub.add_parser("geniusapi", help="GENIUS API ENGINE GENERATOR: genera un kit completo de API local (server.cmd + client.py + openai.json + LEEME) para un modelo")
+    p_gapi.add_argument("nombre", nargs="?", default="miapi")
+    p_gapi.add_argument("--model", default=None)
+    p_cpu = sub.add_parser("cpu", help="CPU TOTAL: sin grafica, todo en CPU con todos los cores e hilos")
+    p_cpu.add_argument("model", nargs="?", default=None)
+    p_dep = sub.add_parser("deportivo", help="MOTOR HYPER DEPORTIVO DE ALTO RANGO: ngl 999, KV q8_0, flash attention, todos los hilos, ctx 8192; rango isekai segun tu fierro")
+    p_dep.add_argument("model", nargs="?", default=None)
+    p_nin = sub.add_parser("nin", help="FORMATO .NIN: data master con cifras del cero al nueve (0-9); exporta mem/master.nin o lee un archivo .nin")
+    p_nin.add_argument("archivo", nargs="?", default=None)
+    p_aip = sub.add_parser("ai", help="AI: el desguace de IAs - fierros Apache/MIT y otros, pedazo por pedazo")
+    p_r5 = sub.add_parser("red5d", help="RED 5D: el MULTI-STRING de muchos chats de todo tipo de tu cuenta + logger del DINAMO de 8 GB de VRAM")
+    p_r5.add_argument("plantar", nargs="?", default="")
+    p_vr = sub.add_parser("vram", help="CONSOLA DE LA VRAM: biblioteca vramlib en modo consola (estado, log, resumen, vigilancia)")
+    p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
+    p_master.add_argument("--reset", action="store_true")
+    p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
+    p_consejo.add_argument("pregunta", nargs="?", default="")
+    p_consejo.add_argument("--modo", choices=["consejo", "concilio", "master"], default="consejo")
+    p_consejo.add_argument("--voces", type=int, default=3)
+    p_consejo.add_argument("--model", default=None)
+    p_consejo.add_argument("-n", type=int, default=280)
+    p_consejo.add_argument("-c", "--ctx", type=int, default=4096)
+    p_consejo.add_argument("--port", type=int, default=None, help="conecta a un servidor ya corriendo")
+    p_consejo.add_argument("-t", type=int, default=None)
+    p_caja = sub.add_parser("caja", help="BYAKKO CAJA: la virtual box de la IA (sandbox con limites)")
+    p_caja.add_argument("resto", nargs="*", help='argumentos pasados directo a Caja.exe (-c "comando", --demo, --ram, --cpu...)')
+    p_ide = sub.add_parser("ide", help="LLM IDE Premium Deluxe: editor + IA local")
+    p_ide.add_argument("model", nargs="?", default="mistral-7b")
+    p_ide.add_argument("-t", type=int, default=os.cpu_count())
+    p_ide.add_argument("--port", type=int, default=8090)
+    p_ide.add_argument("-c", "--ctx", type=int, default=8192)
+    p_ide.add_argument("--ngl", type=int, default=0)
+    p_ide.add_argument("--root", default=None, help="carpeta del proyecto")
+    a = ap.parse_args()
+    if a.cmd in ("ask", "chat", "serve", "run", "boss", "ide", "warden", "consejo") and not LLAMA_SERVER:
+        sys.exit("ERROR: no encuentro llama-server. Compilalo en llama.cpp/ o dejá "
+                 "llama-server.exe junto a bin/ (modo portable).")
+    if a.cmd == "models":
+        cmd_models()
+    elif a.cmd == "ask":
+        cmd_ask(a.prompt, a.models, a.n, a.t, a.ctx)
+    elif a.cmd == "presets":
+        cmd_presets()
+    elif a.cmd == "doctor":
+        cmd_doctor()
+    elif a.cmd == "pull":
+        cmd_pull(a.repo, a.quant)
+    elif a.cmd == "chat":
+        cmd_chat(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.mem, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "serve":
+        cmd_serve(a.model, a.t, a.port or free_port(), a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "run":
+        cmd_run(a.model, a.prompt, a.n, a.t, a.ngl, a.ctx, a.device, a.ts, a.turbo, a.sm)
+    elif a.cmd == "warden":
+        cmd_warden(a.model, a.mission, a.steps, a.ctx, a.t, a.ngl,
+                   a.device, a.ts, a.turbo, a.sm, a.auto, a.caja)
+    elif a.cmd == "motores":
+        cmd_motores(a.action, a.nombre)
+    elif a.cmd == "master":
+        cmd_master(a.reset)
+    elif a.cmd == "check":
+        cmd_check()
+    elif a.cmd == "imagen":
+        cmd_imagen(a.prompt, a.preset, a.seed, a.pasos, a.cfg, a.ancho, a.alto,
+                   a.init, a.fuerza, a.salida, a.setup, a.cerebro, a.n)
+    elif a.cmd == "estudio":
+        cmd_estudio(a.buscar, a.rehacer, a.limite)
+    elif a.cmd == "video":
+        cmd_video(a.accion, a.resto)
+    elif a.cmd == "poderes":
+        cmd_poderes(a.buscar, a.rama or (a.rama_flag or ""))
+    elif a.cmd == "oraculo":
+        cmd_oraculo(a.pregunta, a.model, a.port, a.t)
+    elif a.cmd == "hyperos":
+        cmd_hyperos()
+    elif a.cmd == "red4d":
+        cmd_red4d(a.plantar, a.pulsar)
+    elif a.cmd == "hyperstart":
+        cmd_hyperstart(a.model)
+    elif a.cmd == "campeon":
+        cmd_campeon()
+    elif a.cmd == "genius":
+        cmd_genius(a.objetivo, a.model, a.port, a.t, a.n)
+    elif a.cmd == "sabiduria":
+        cmd_sabiduria(a.pregunta, a.model, a.port, a.t, a.n)
+    elif a.cmd == "sagacia":
+        cmd_sagacia(a.situacion, a.model, a.port, a.t, a.n)
+    elif a.cmd == "geniusapi":
+        cmd_geniusapi(a.nombre, a.model)
+    elif a.cmd == "cpu":
+        cmd_cpu(a.model)
+    elif a.cmd == "deportivo":
+        cmd_deportivo(a.model)
+    elif a.cmd == "nin":
+        cmd_nin(a.archivo)
+    elif a.cmd == "ai":
+        cmd_ai()
+    elif a.cmd == "red5d":
+        cmd_red5d(a.plantar)
+    elif a.cmd == "vram":
+        cmd_vram()
+    elif a.cmd == "consejo":
+        cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
+    elif a.cmd == "caja":
+        cmd_caja(a.resto)
+    elif a.cmd == "vscode":
+        cmd_vscode(a.model, a.port)
+    elif a.cmd == "educar":
+        cmd_educar(a.demo)
+    elif a.cmd == "trader":
+        cmd_trader(a.turnos, a.cada, a.umbral, a.max_usdc, a.stop_pct,
+                   a.issuer, a.cerebro, a.demo)
+    elif a.cmd == "cloud":
+        cmd_cloud(a.model, a.prompt, a.n, a.system)
+    elif a.cmd == "boss":
+        cmd_boss(a.model, a.t, a.port, a.ctx, a.ngl)
+    elif a.cmd == "ide":
+        spec = importlib.util.spec_from_file_location(
+            "llm_ide", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ide.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.launch(a.model, a.t, a.port, a.ctx, a.ngl, a.root)
+
+
+if __name__ == "__main__":
+    main()
