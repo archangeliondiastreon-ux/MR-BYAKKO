@@ -32,7 +32,10 @@ echo   20) QUILOMBO: prueba de fuego de la CAJA (ataques al sandbox)
 echo   21) TRADER ARST: bot de trading paper (auto, Stellar DEX)
 echo   22) EDUCADOR NUMERICO: fuerza al LLM a escribir numeros bien
 echo   23) ENGINE v2: benchmark BYAKKO MARK (grado S/A/B/C)
-echo   24) Salir
+echo   24) CONSEJO Y CONCILIO: 9 voces + EL MASTER (LLM)
+echo   25) DATA MASTER: escalafon novenario (base 9)
+echo   26) CHECKER LIST: 9 chequeos con colores
+echo   27) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -58,7 +61,10 @@ if "%OP%"=="20" pushd caja-cs & call caja.cmd --quilombo & popd
 if "%OP%"=="21" bin\llm.cmd trader
 if "%OP%"=="22" bin\llm.cmd educar
 if "%OP%"=="23" pushd motor-cs & call engine.cmd --bench & popd
-if "%OP%"=="24" exit /b 0
+if "%OP%"=="24" bin\llm.cmd consejo
+if "%OP%"=="25" bin\llm.cmd master
+if "%OP%"=="26" bin\llm.cmd check
+if "%OP%"=="27" exit /b 0
 echo.
 pause
 goto menu

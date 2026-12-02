@@ -722,3 +722,42 @@ motor-cs\engine.cmd                  modo normal (comandos /bench /stress /logro
 
 Sigue siendo C# 5 puro compilable con el csc.exe de fabrica, cero
 dependencias, solo loopback. El LLM corre COMO un triple A de verdad.
+
+## CONSEJO, CONCILIO y MODO MASTER + DATA MASTER novenaria (1.24.0)
+
+Tu LLM ahora delibera como un consejo de verdad, y tu progreso se
+escribe con un sistema numerico de nueve cifras.
+
+- **EL CONSEJO** (`llm consejo "pregunta"`): 9 voces del LLM debaten
+  en mesa redonda y EL MASTER cierra con el veredicto final. Las
+  voces: EL NINJA, EL GENERAL, LA CIENTIFICA, EL ABOGADO, EL OBRERO,
+  EL VISIONARIO, EL GRAN MASTER, EL GREAT MASTER y EL OBB.
+- **EL CONCILIO** (`llm consejo "propuesta" --modo concilio`): las 9
+  voces votan APROBAR / RECHAZAR / ABSTENERSE, escrutinio publico y,
+  si hay empate, el voto de calidad del MASTER desempata.
+- **MODO MASTER** (`llm consejo "consulta" --modo master`): EL MASTER
+  dicta el DECRETO PRELIMINAR, las voces objetan, y cierra con el
+  DECRETO FINAL inapelable.
+- **DATA MASTER** (`llm master`): tu XP persistente en
+  `mem/master.json`, escrito en **sistema NOVENARIO**: en vez de
+  binario (2 estados: apagado/encendido), como el ternario chino,
+  pero con nueves (base 9, cifras 0 a 8). Escalafon de 9 pasos con
+  su umbral en decimal y en novenario, cada paso con su color.
+- **CHECKER LIST** (`llm check`): 9 chequeos del stack con la
+  biblioteca de colores (paleta novenaria de 9 colores ANSI, un
+  color por cifra). Verde [OK], amarillo [!], rojo [X], y resultado
+  final X/9 con su cifra novenaria.
+- **TITAN** (`llm pull titan`): el modelo grande que si corre en
+  16 GB de RAM (gpt-oss 20B MoE, 3.6B activos, ~12 GB).
+
+```
+llm consejo "Conviene minar o comprar ARST directo?"       consejo de 3 voces
+llm consejo "..." --voces 9                                mesa completa
+llm consejo "..." --modo concilio                          votacion de los 9
+llm consejo "..." --modo master                            decreto del MASTER
+llm master                                                 tu data en novenario
+llm check                                                  checklist con colores
+```
+
+El XP suma solo: +2 por turno de chat, +30 consejo, +40 concilio,
++50 modo master. Cuando cruzas un umbral, ascendes de paso.

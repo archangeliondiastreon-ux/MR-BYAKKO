@@ -110,6 +110,9 @@ def main():
         ("QUILOMBO: prueba de fuego de la CAJA (ataques)", lambda: run_quilombo()),
         ("TRADER ARST: bot de trading paper (auto, Stellar DEX)", lambda: run_trader()),
         ("EDUCADOR NUMERICO: el LLM escribe numeros como la gente", lambda: run_educar()),
+        ("CONSEJO Y CONCILIO: 9 voces + EL MASTER (LLM)", lambda: run(["consejo"])),
+        ("DATA MASTER: escalafon novenario (base 9)", lambda: run(["master"])),
+        ("CHECKER LIST: 9 chequeos con colores", lambda: run(["check"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
