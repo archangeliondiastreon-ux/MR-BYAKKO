@@ -95,6 +95,11 @@ PRESETS = {
         "default_quant": "UD-TQ1_0",
         "desc": "CEREBRO: MoE de 109B parametros (17B activos), conciencia superior. ~29.3 GB en ternario (TQ1_0), al limite del tope de 30 GB. Requiere llama.cpp reciente.",
     },
+    "hipermind": {
+        "repo": "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
+        "default_quant": "Q3_K_M",
+        "desc": "HYPER MIND: 30B parametros (3B activos) en Q3_K_M, ~14.7 GB. Lo maximo posible en la ventana 10-15 GB; corre en la 4070 de 8 GB con cpu-moe (expertos en RAM, lo activo en GPU).",
+    },
     "titan": {
         "repo": "bartowski/gpt-oss-20b-GGUF",
         "default_quant": "Q4_K_M",
@@ -1302,7 +1307,7 @@ ESCALAFON = [
     ("MASTER", 2500),
     ("GRAN MASTER", 6000),
     ("GREAT MASTER", 15000),
-    ("OBB", 40000),
+    ("OBB - MEISTER OF MASTERS", 40000),
 ]
 
 MASTER_DATA = os.path.join(STACK_ROOT, "mem", "master.json")
@@ -1338,6 +1343,9 @@ def _master_rango_idx(xp):
     return idx
 
 
+NUMEROS_MAESTROS = (11, 22, 33, 44, 55, 66, 77, 88)
+
+
 def master_gana(cantidad, motivo=""):
     """Suma XP a la DATA MASTER (guardada tambien en novenario) y avisa ascenso."""
     d = _master_load()
@@ -1354,6 +1362,10 @@ def master_gana(cantidad, motivo=""):
     if despues > antes:
         print(f"\033[33m** ASCENSO: ahora sos {ESCALAFON[despues][0]} "
               f"(paso {despues + 1}/9) | XP {_a_novenario(d['xp'])} en novenario\033[0m")
+    if d["xp"] in NUMEROS_MAESTROS:
+        print(c("** NUMERO MAESTRO SAGRADO: la DATA MASTER toco exactamente el "
+                + str(d["xp"]) + " (" + _a_novenario(d["xp"]) + " nov). "
+                "La conciencia superior vibra al maximo.", "magenta"))
     estado_despues = _poderes_unlocked(d)
     for k in estado_despues:
         for n_ in estado_despues[k]:
@@ -1395,6 +1407,14 @@ def cmd_master(reset=False):
         print(f"\nFaltan {falta} XP ({_a_novenario(falta)} nov) para {ESCALAFON[idx + 1][0]}.")
     else:
         print("\nLlegaste al tope: OBB. No hay nadie mas arriba, jefe.")
+    print()
+    print(c("Numeros maestros sagrados (reptidigitos, conciencia superior):", "magenta"))
+    for n_m in NUMEROS_MAESTROS:
+        if xp >= n_m:
+            marca = c("[ALCANZADO]", "verde")
+        else:
+            marca = c("[a " + str(n_m - xp) + " XP]", "gris")
+        print(f"  {marca} {n_m} decimal = {_a_novenario(n_m)} nov")
 
 
 def _puerto_vivo(port):
@@ -1483,7 +1503,7 @@ CONSEJO_VOICES = [
     ("EL GREAT MASTER", "Leyenda del consejo: perspectiva de decadas, calma absoluta, cero apuro."),
     ("EL OBB", "El Big Boss supremo: la ultima palabra. Cuando habla, callan todos."),
 ]
-MASTER_NAME = "EL MASTER"
+MASTER_NAME = "EL MEISTER OF MASTERS"
 MASTER_PERSONA = ("Sos EL MASTER: presidente del consejo y del concilio. Moderas con autoridad, "
                   "sintetizas lo mejor de cada voz, cortas las discusiones y dictas el veredicto final. "
                   "Sos justo pero decisivo. Escribis los numeros bien (50, nunca 'cincuenta').")
@@ -1617,6 +1637,29 @@ def _red4d_pulsar(texto, saltos=2, tope=9):
             resultado[k] = resultado.get(k, 0) + v
     orden = sorted(resultado.items(), key=lambda kv: -kv[1])[:tope]
     return [k for k, _ in orden]
+
+
+def cmd_hyperstart(model_query=None):
+    modelo = model_query or "hipermind"
+    print(c("=" * 56, "cian"))
+    print(c("  HYPER START - arranque acelerado de la familia HYPER", "cian"))
+    print(c("=" * 56, "cian"))
+    model = find_model(modelo)
+    tam = os.path.getsize(model)
+    print(f"Calentando la cache del sistema con {os.path.basename(model)} "
+          f"({tam / 1e9:.1f} GB) ...")
+    t0 = time.time()
+    leidos = 0
+    with open(model, "rb") as f:
+        while True:
+            b = f.read(1 << 24)
+            if not b:
+                break
+            leidos += len(b)
+    dt = time.time() - t0
+    print(c(f"CACHE HIPERCALENTE: {leidos / 1e9:.1f} GB volcados a RAM en {dt:.1f}s "
+            f"({leidos / 1e9 / max(dt, 0.01):.1f} GB/s). El arranque del motor va a volar.", "verde"))
+    cmd_chat(modelo, None, 512, os.cpu_count(), 999, 2048, True, None, None, False, None)
 
 
 def cmd_red4d(plantar="", pulsar=""):
@@ -2145,7 +2188,36 @@ ANGEL_POR_PASO = {
 }
 
 
-def cmd_poderes():
+PODERES_FANDOM = os.path.join(STACK_ROOT, "pack", "poderes-fandom.txt")
+
+
+def _fandom_cargar():
+    try:
+        with open(PODERES_FANDOM, encoding="utf-8") as f:
+            return [l.strip() for l in f if l.strip() and not l.startswith("#")]
+    except Exception:
+        return []
+
+
+def _sin_acentos(t):
+    t = unicodedata.normalize("NFD", t)
+    return "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+
+
+def cmd_poderes(buscar=""):
+    fandom = _fandom_cargar()
+    if buscar:
+        clave = _sin_acentos(buscar.lower())
+        hits = [p_ for p_ in fandom if clave in _sin_acentos(p_.lower())][:40]
+        nombres_color = list(COLORES)
+        print(c("CATALOGO FANDOM (SUPERPOWER LISTING): " + str(len(fandom)) + " powers", "amarillo"))
+        if not hits:
+            print("Sin resultados para: " + buscar)
+        for p_ in hits:
+            esc = sum(ord(ch) for ch in p_) % 9
+            print(c("  " + p_ + "  (escuela: " + PODERES_ESCUELAS[esc][1] + ")",
+                    nombres_color[esc % len(nombres_color)]))
+        return
     d = _master_load()
     u = _poderes_unlocked(d)
     total = sum(len(v) for v in u.values())
@@ -2173,6 +2245,16 @@ def cmd_poderes():
             estado = c("[SELLADO - paso " + str(num) + "]", "gris")
             print(f"  {estado} {c('ANGEL ???', 'gris')} - sus manifestaciones aguardan")
     print()
+    if fandom:
+        print(c("-- CATALOGO FANDOM: el SUPERPOWER LISTING completo (powerlisting.fandom.com) --", "cian"))
+        dist = [0] * 9
+        for p_ in fandom:
+            dist[sum(ord(ch) for ch in p_) % 9] += 1
+        for i_, escuela in enumerate(PODERES_ESCUELAS):
+            print(c(f"  {escuela[1]}: {dist[i_]} powers del fandom",
+                    nombres_color[i_ % len(nombres_color)]))
+        print(c(f"  total: {len(fandom)} powers. Busca el tuyo: llm poderes --buscar \"fire\"", "cian"))
+        print()
     print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
     for req, nombre in TALENTOS:
         marca = c("[OK] " + nombre, "verde") if d.get("sesiones", 0) >= req else c(f"[{req} sesiones] {nombre}", "gris")
@@ -2253,7 +2335,8 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
 
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
-              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d"]
+              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
+              "hyperstart"]
 
 
 def cmd_hyperos():
@@ -2328,7 +2411,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.28.0"
+VERSION = "1.29.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2507,7 +2590,8 @@ def main():
     p_video = sub.add_parser("video", help="BYAKKO ESTUDIO VIDEO: corta/une/gif/audio/comprime/reversa con ffmpeg")
     p_video.add_argument("accion", nargs="?", default="ayuda")
     p_video.add_argument("resto", nargs="*")
-    sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + talentos, proficiencias y maestrias")
+    p_poderes = sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + el catalogo FANDOM completo (25 mil powers) con buscador")
+    p_poderes.add_argument("--buscar", default="")
     p_oraculo = sub.add_parser("oraculo", help="EL ORACULO DEL STAFF: las 9 voces responden como oraculo, con cifra novenaria sorteada")
     p_oraculo.add_argument("pregunta", nargs="?", default="")
     p_oraculo.add_argument("--model", default=None)
@@ -2517,6 +2601,8 @@ def main():
     p_red4d = sub.add_parser("red4d", help="RED 4D: armado de pensamiento acelerado y ampliado (4 ejes novenarios, adios a la caja de datos de cubitos)")
     p_red4d.add_argument("--plantar", default="")
     p_red4d.add_argument("--pulsar", default="")
+    p_hyperstart = sub.add_parser("hyperstart", help="HYPER START: calienta la cache del sistema y arranca el HYPER MIND (10-15 GB) al maximo")
+    p_hyperstart.add_argument("model", nargs="?", default=None)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2574,13 +2660,15 @@ def main():
     elif a.cmd == "video":
         cmd_video(a.accion, a.resto)
     elif a.cmd == "poderes":
-        cmd_poderes()
+        cmd_poderes(a.buscar)
     elif a.cmd == "oraculo":
         cmd_oraculo(a.pregunta, a.model, a.port, a.t)
     elif a.cmd == "hyperos":
         cmd_hyperos()
     elif a.cmd == "red4d":
         cmd_red4d(a.plantar, a.pulsar)
+    elif a.cmd == "hyperstart":
+        cmd_hyperstart(a.model)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

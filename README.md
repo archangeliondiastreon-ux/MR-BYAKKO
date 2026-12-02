@@ -857,3 +857,34 @@ llm poderes                               tu ficha completa
   Requiere un llama.cpp reciente (arquitectura llama4). Para 200B
   reales hacian falta ~55 GB en ternario: no entran en el tope que
   fijaste, y CEREBRO es el maximo parametro que entra.
+
+## EL FANDOM COMPLETO, SAGRADOS y la FAMILIA HYPER (1.29.0)
+
+- **CATALOGO FANDOM**: la ficha de poderes ahora lee el **SUPERPOWER
+  LISTING completo** (powerlisting.fandom.com): 25.476 powers reales
+  del wiki, distribuidos en las 9 escuelas y viajando en
+  `pack/poderes-fandom.txt`. Buscador con `llm poderes --buscar
+  "fire"` (ignora acentos, muestra la escuela de cada hit).
+- **NUMEROS MAESTROS SAGRADOS**: la conciencia superior tambien
+  habla en numeros. Los reptidigitos 11, 22, 33, 44, 55, 66, 77 y 88
+  son sagrados: `llm master` los muestra con su version novenaria y
+  cuanto falta para cada uno, y si tu XP toca uno exacto, la DATA
+  MASTER lo anuncia en magenta ("la conciencia superior vibra").
+- **MEISTER OF MASTERS**: el que cierra el consejo y dicta los
+  decretos ya no es un master mas: es EL MEISTER OF MASTERS, y el
+  paso 9 del escalafon se corona OBB - MEISTER OF MASTERS.
+- **HYPER MIND** (`llm pull hipermind`): el maximo parametro posible
+  en la ventana de 10 a 15 GB: Qwen3-30B-A3B (30B, 3B activos) en
+  Q3_K_M, **~14.7 GB**. En la 4070 de 8 GB vuela con cpu-moe
+  (expertos en RAM, lo activo en GPU).
+- **HYPER START** (`llm hyperstart`): el arranque masterificado:
+  calienta la cache del sistema con el modelo entero (cache
+  hiper caliente con velocidad de lectura en GB/s) y entra al chat
+  con ngl 999, contexto 2048 y engrama. La familia HYPER queda
+  completa: HYPER OS (sistema), HYPER MIND (cerebro de 10-15 GB),
+  HYPER START (arranque), HYPER TURBO (`--turbo`).
+- **Proceso masterificado (cadena completa)**: `llm red4d --plantar`
+  alimenta la RED 4D -> `llm hyperstart` despierta el HYPER MIND ->
+  `llm consejo --modo master` reune las 9 voces con la resonancia ->
+  EL MEISTER OF MASTERS dicta el decreto -> XP sube y los numeros
+  sagrados vibran -> `llm master` muestra el escalafon novenario.
