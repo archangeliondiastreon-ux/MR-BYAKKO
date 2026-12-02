@@ -1758,6 +1758,63 @@ def _deportivo_rango():
     return rango, vram, ram
 
 
+NIN_CIFRAS = "0123456789"
+
+
+def _de_nin(s):
+    """Lee una cifra o numero .nin escrito con las cifras del 0 al 9."""
+    s = s.strip()
+    if not s or any(ch not in NIN_CIFRAS for ch in s):
+        return None
+    return int(s)
+
+
+def cmd_nin(archivo=None):
+    """FORMATO .NIN: data master con cifras del cero al nueve (0-9). El 0 es
+    el vacio (apagado), el 9 es el tope sagrado; la estructura sigue de nueves."""
+    print(c("=" * 56, "amarillo"))
+    print(c("  FORMATO .NIN - CIFRAS DEL CERO AL NUEVE", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    print("Cifras: " + " ".join(NIN_CIFRAS) + "  (del 0 al 9, cero y nueve incluidos)")
+    print(c("El 0 es el vacio (apagado), el 9 es el tope. La estructura sagrada", "cian"))
+    print(c("sigue siendo de nueves (9 pasos, 9 ejes, 9 voces, 9 capas).", "cian"))
+    ruta = os.path.join(STACK_ROOT, "mem", "master.nin")
+    if archivo and os.path.exists(archivo):
+        print(c("Leyendo " + archivo + " ...", "verde"))
+        with open(archivo, encoding="utf-8") as f:
+            for linea in f:
+                linea = linea.strip()
+                if not linea or linea.startswith("#"):
+                    continue
+                if ":" in linea:
+                    clave, valor = linea.split(":", 1)
+                    dec = _de_nin(valor)
+                    print(f"  {clave.strip()}: {valor.strip()} -> {dec} decimal"
+                          if dec is not None else f"  ILEGIBLE: {linea}")
+                else:
+                    dec = _de_nin(linea)
+                    print(f"  {linea} -> {dec} decimal"
+                          if dec is not None else f"  ILEGIBLE: {linea}")
+        return
+    d = _master_load()
+    idx = _master_rango_idx(d.get("xp", 0))
+    valores = [d.get("xp", 0), d.get("sesiones", 0), d.get("turnos", 0),
+               idx + 1, ESCALAFON[idx][1]]
+    claves = ["xp", "sesiones", "turnos", "paso", "piso_rango"]
+    lineas = ["# NIN: data master, cifras del cero al nueve (0-9)"]
+    lineas += [c + ": " + str(v) for c, v in zip(claves, valores)]
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write("\n".join(lineas) + "\n")
+    print(c("Exportado a " + ruta + ":", "verde"))
+    for l in lineas:
+        print("  " + l)
+    ok = all(_de_nin(l.split(": ")[1]) == v
+             for l, v in zip(lineas[1:], valores))
+    print(c("Verificacion de ida y vuelta: " + ("OK, cierra exacta del 0 al 9" if ok else "FALLO"),
+            "verde" if ok else "rojo"))
+
+
 def _deportivo_cpu_perfil():
     """Perfil estricto del CPU: nucleos fisicos, hilos logicos y banderas SIMD."""
     hilos = os.cpu_count() or 8
@@ -3119,7 +3176,7 @@ HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poder
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
               "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi",
-              "cpu", "deportivo"]
+              "cpu", "deportivo", "nin"]
 
 
 def cmd_hyperos():
@@ -3194,7 +3251,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.5"
+VERSION = "1.30.6"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3412,6 +3469,8 @@ def main():
     p_cpu.add_argument("model", nargs="?", default=None)
     p_dep = sub.add_parser("deportivo", help="MOTOR HYPER DEPORTIVO DE ALTO RANGO: ngl 999, KV q8_0, flash attention, todos los hilos, ctx 8192; rango isekai segun tu fierro")
     p_dep.add_argument("model", nargs="?", default=None)
+    p_nin = sub.add_parser("nin", help="FORMATO .NIN: data master con cifras del cero al nueve (0-9); exporta mem/master.nin o lee un archivo .nin")
+    p_nin.add_argument("archivo", nargs="?", default=None)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -3492,6 +3551,8 @@ def main():
         cmd_cpu(a.model)
     elif a.cmd == "deportivo":
         cmd_deportivo(a.model)
+    elif a.cmd == "nin":
+        cmd_nin(a.archivo)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

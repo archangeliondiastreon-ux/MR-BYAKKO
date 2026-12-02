@@ -1049,3 +1049,21 @@ llm poderes                               tu ficha completa
   sin `?.`, sin expression-bodied), la plantilla del cliente C++ del
   GENIUS API compila limpia con g++ (sintaxis OK), y la CLI y la GUI
   pasan py_compile.
+
+## FORMATO .NIN - CIFRAS DEL CERO AL NUEVE (1.30.6)
+
+- **Nuevo comando** (`llm nin`, opcion 42 del PORTABLE, boton en la
+  GUI): la data master se exporta a `mem/master.nin`, un archivo de
+  texto plano escrito con las **cifras del cero al nueve**
+  (`0 1 2 3 4 5 6 7 8 9`), cero y nueve incluidos.
+- **El 0 es el vacio** (apagado, como el cero del ternario chino) y
+  **el 9 es el tope sagrado**. La estructura del sistema sigue siendo
+  de nueves (9 pasos del escalafon, 9 ejes de la RED 4D, 9 voces del
+  consejo, 9 capas de la sabiduria), pero las cifras del formato
+  van del cero al nueve, completas.
+- **Ida y vuelta**: `llm nin` exporta (xp, sesiones, turnos, paso del
+  escalafon, piso del rango) y `llm nin archivo.nin` lee cualquier
+  archivo .nin y muestra cada valor en decimal. Al exportar verifica
+  la conversion ida y vuelta y anuncia si cierra exacta.
+- El escalafon novenario (0-8, base 9) se mantiene intacto para los
+  displays; el .nin es el formato practico del cero al nueve.
