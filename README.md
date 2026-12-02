@@ -798,3 +798,14 @@ llm estudio --buscar tigre                memoria eidetica
 llm estudio --rehacer 3                   regenera la entrada 3 exacta
 llm poderes                               tu ficha completa
 ```
+
+## COLOSO y el tope de 30 GB (1.26.0)
+
+- **COLOSO** (`llm pull coloso`): Qwen3-30B-A3B-Instruct, un MoE de
+  **30 mil millones de parametros** (solo 3B activos por token, por
+  eso vuela). ~18.6 GB en Q4_K_M: mucho mas cerebro, y se mantiene
+  bien abajo del tope de 30 GB en tu 16 GB de RAM con --cpu-moe.
+- **Tope duro de 30 GB**: `llm pull` consulta el tamaño real de cada
+  archivo ANTES de bajarlo y frena si algo supera los 30 GB (o si el
+  conjunto los suma). `subir.py --gguf` tambien frena arriba de
+  30 GB. Nada gigante se cuela de accidente.

@@ -27,6 +27,10 @@ def main():
     if "--gguf" in flags:
         idx = sys.argv.index("--gguf")
         gguf = sys.argv[idx + 1]
+        if os.path.isfile(gguf) and os.path.getsize(gguf) > 30e9:
+            print(f"FRENADO: {gguf} pesa {os.path.getsize(gguf) / 1e9:.1f} GB y el tope es 30 GB.")
+            print("Quantizá más bajo (q3/iq3) o subilo por partes.")
+            sys.exit(1)
 
     try:
         from huggingface_hub import HfApi
