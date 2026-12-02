@@ -45,7 +45,8 @@ echo   33) RED 4D: armado de pensamiento (4 ejes novenarios)
 echo   34) HYPER START: cache calenta + HYPER MIND (10-15 GB)
 echo   35) MESA DE CAMPEON: los 9 campeonatos (maestro campeon)
 echo   36) SUPERGENIUS: estrategista corredor (traza la carrera)
-echo   37) Salir
+echo   37) SABIDURIA ARTIFICIAL: piensa en 9 capas
+echo   38) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -84,6 +85,7 @@ if "%OP%"=="33" bin\llm.cmd red4d
 if "%OP%"=="34" bin\llm.cmd hyperstart
 if "%OP%"=="35" bin\llm.cmd campeon
 if "%OP%"=="36" set /p OBJ="Objetivo> " & bin\llm.cmd genius "%OBJ%"
+if "%OP%"=="37" set /p PREG="Pregunta> " & bin\llm.cmd sabiduria "%PREG%"
 if "%OP%"=="33" exit /b 0
 echo.
 pause

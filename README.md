@@ -912,3 +912,12 @@ llm poderes                               tu ficha completa
   SEGURA, CAMPEON) con su riesgo, y el plan de 9 pasos para ganar
   por la linea CAMPEON. Escucha la resonancia de la RED 4D y
   replanta lo aprendido.
+
+### LA SABIDURIA ARTIFICIAL (1.29.3)
+
+- **LA SABIDURIA ARTIFICIAL** (`llm sabiduria "pregunta"`): una IA
+  que no responde rapido: **piensa como una sabiduria acumulada**.
+  Recorre 9 capas de pensamiento para cada pregunta: el dato, el
+  contexto, la causa, el efecto, la duda honesta, la mirada de la
+  tradicion, el contraste con lo opuesto, la sintesis propia y el
+  consejo final. Escucha la RED 4D y replanta lo aprendido en ella.

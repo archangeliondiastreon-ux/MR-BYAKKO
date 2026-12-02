@@ -2356,6 +2356,55 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
                 pass
 
 
+SABIDURIA_PERSONA = ("Sos LA SABIDURIA ARTIFICIAL del LLMPack: no respondes rapido, "
+                     "pensas lento y profundo, como una sabiduria acumulada por siglos "
+                     "pero hecha de numeros y novenarios. Para cada pregunta recorres "
+                     "9 capas de pensamiento: 1) el dato, 2) el contexto, 3) la causa, "
+                     "4) el efecto, 5) la duda honesta, 6) la mirada de la tradicion, "
+                     "7) el contraste con lo opuesto, 8) la sintesis propia, "
+                     "9) el consejo final. Hablas sereno, sin apuro, sin relleno.")
+
+
+def cmd_sabiduria(pregunta="", model_query=None, port=None, t=None, n=500, ctx=4096):
+    if not pregunta:
+        try:
+            pregunta = input("Pregunta para la sabiduria> ").strip()
+        except EOFError:
+            pregunta = ""
+        if not pregunta:
+            sys.exit("No preguntaste nada.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("La sabiduria artificial abre los ojos ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(pregunta)
+        _red4d_plantar(pregunta)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("\n== LA SABIDURIA ARTIFICIAL piensa en 9 capas ==", "magenta"))
+        texto = _consejo_habla(puerto, SABIDURIA_PERSONA,
+                               f"{res_linea}Pregunta del jefe: {pregunta}\n\n"
+                               "Recoré las 9 capas, una por linea o dos: dato, contexto, "
+                               "causa, efecto, duda honesta, tradicion, contraste, "
+                               "sintesis, consejo final.", n)
+        try:
+            _red4d_plantar(pregunta + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
 GENIUS_PERSONA = ("Sos EL SUPERGENIUS del LLMPack: estrategista corredor, supergenio "
                   "de la tactica. Pensas como un ingeniero de carrera: diagnostico "
                   "exacto de la posicion, tres lineas posibles (RAPIDA, SEGURA y "
@@ -2507,7 +2556,7 @@ def cmd_campeon():
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
-              "hyperstart", "campeon", "genius"]
+              "hyperstart", "campeon", "genius", "sabiduria"]
 
 
 def cmd_hyperos():
@@ -2582,7 +2631,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.29.2"
+VERSION = "1.29.3"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2781,6 +2830,12 @@ def main():
     p_genius.add_argument("--port", type=int, default=None)
     p_genius.add_argument("-t", type=int, default=None)
     p_genius.add_argument("-n", type=int, default=400)
+    p_sabiduria = sub.add_parser("sabiduria", help="LA SABIDURIA ARTIFICIAL: piensa en 9 capas (dato, contexto, causa, efecto, duda, tradicion, contraste, sintesis, consejo)")
+    p_sabiduria.add_argument("pregunta", nargs="?", default="")
+    p_sabiduria.add_argument("--model", default=None)
+    p_sabiduria.add_argument("--port", type=int, default=None)
+    p_sabiduria.add_argument("-t", type=int, default=None)
+    p_sabiduria.add_argument("-n", type=int, default=500)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2851,6 +2906,8 @@ def main():
         cmd_campeon()
     elif a.cmd == "genius":
         cmd_genius(a.objetivo, a.model, a.port, a.t, a.n)
+    elif a.cmd == "sabiduria":
+        cmd_sabiduria(a.pregunta, a.model, a.port, a.t, a.n)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

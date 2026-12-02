@@ -123,6 +123,7 @@ def main():
         ("HYPER START: cache calenta + HYPER MIND (10-15 GB, 4070 8GB)", lambda: run(["hyperstart"])),
         ("MESA DE CAMPEON: los 9 campeonatos (maestro campeon)", lambda: run(["campeon"])),
         ("SUPERGENIUS: estrategista corredor (3 lineas + plan de 9 pasos)", lambda: run(["genius"])),
+        ("SABIDURIA ARTIFICIAL: piensa en 9 capas de sabiduria", lambda: run(["sabiduria"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
