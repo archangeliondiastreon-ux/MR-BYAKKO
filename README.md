@@ -809,3 +809,29 @@ llm poderes                               tu ficha completa
   archivo ANTES de bajarlo y frena si algo supera los 30 GB (o si el
   conjunto los suma). `subir.py --gguf` tambien frena arriba de
   30 GB. Nada gigante se cuela de accidente.
+
+## EL ORACULO, HYPER OS y los ANGELES (1.27.0)
+
+- **EL ORACULO DEL STAFF** (`llm oraculo "pregunta"`): las nueve
+  voces responden como un oraculo antiguo. El staff sortea una
+  **cifra novenaria** (0 a 8, con su color), y el oraculo entrega
+  veredicto (SI / NO / EL SILENCIO / PRONTO / NUNCA / MEDITA) y
+  profecia. Cada consulta queda en `mem/oraculo.jsonl`.
+- **HYPER OS** (`llm hyperos`): el sistema operativo de tu IA local.
+  Arranca con tu grado y XP en pantalla, y desde el shell
+  `hyper:~$` lanzas TODO el pack: chat, consejo, oraculo, imagen,
+  video, estudio, poderes, master, check, trader, serve... Internos:
+  estado, limpiar, apagar.
+- **LOS 9 ANGELES** (ficha de poderes, estilo Date A Live): cada
+  escuela de powers es un ANGEL con su arma y vestidura astral:
+  SANDALPHON (la alabarda del alba), ZAFKIEL (el reloj de sombra),
+  CAMAEL (el hacha ardiente), MICHAEL (la llave del espacio),
+  HANIEL (la escoba del metamorfismo), METATRON (las agujas de luz),
+  ZADKIEL (el glaciar eterno), RATIEL (el libro omnisciente) y
+  AIN SOPH AUR (el principio absoluto). Se abren por paso; hasta
+  entonces figuran SELLADOS. La ficha muestra tu **SELLO** en
+  porcentaje desellado.
+- **El ENGINE viaja con el modelo** (`subir.py --engine`): sube
+  BYAKKO-GAME a Hugging Face con la carpeta motor-cs completa en
+  `engine/` (Engine.cs + build.cmd + engine.cmd), asi el que baja
+  el modelo se lleva el motor que lo corre como un triple A.

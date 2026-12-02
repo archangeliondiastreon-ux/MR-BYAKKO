@@ -39,7 +39,9 @@ echo   27) ESTUDIO IMAGEN: alta fidelidad (FLUX/SDXL)
 echo   28) ESTUDIO VIDEO: corta/une/gif/comprime (ffmpeg)
 echo   29) MEMORIA EIDETICA: todo lo generado, buscable
 echo   30) PODERES: skills, masteries, talents, proficiencies
-echo   31) Salir
+echo   31) ORACULO DEL STAFF: las 9 voces responden, cifra novenaria
+echo   32) HYPER OS: el sistema operativo de tu IA local
+echo   33) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -72,7 +74,9 @@ if "%OP%"=="27" bin\llm.cmd imagen
 if "%OP%"=="28" bin\llm.cmd video
 if "%OP%"=="29" bin\llm.cmd estudio
 if "%OP%"=="30" bin\llm.cmd poderes
-if "%OP%"=="31" exit /b 0
+if "%OP%"=="31" bin\llm.cmd oraculo
+if "%OP%"=="32" bin\llm.cmd hyperos
+if "%OP%"=="33" exit /b 0
 echo.
 pause
 goto menu

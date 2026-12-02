@@ -116,7 +116,9 @@ def main():
         ("ESTUDIO IMAGEN: alta fidelidad (FLUX/SDXL)", lambda: run(["imagen"])),
         ("ESTUDIO VIDEO: corta/une/gif/comprime (ffmpeg)", lambda: run(["video"])),
         ("MEMORIA EIDETICA: todo lo generado, buscable", lambda: run(["estudio"])),
-        ("PODERES: skills, masteries, talents, proficiencies", lambda: run(["poderes"])),
+        ("PODERES: angeles, skills, masteries, talents, proficiencies", lambda: run(["poderes"])),
+        ("ORACULO DEL STAFF: las 9 voces responden (cifra novenaria)", lambda: run(["oraculo"])),
+        ("HYPER OS: el sistema operativo de tu IA local", lambda: run(["hyperos"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

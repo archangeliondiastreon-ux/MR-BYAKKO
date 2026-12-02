@@ -81,3 +81,17 @@ Este repo incluye `byakko-game.persona.md`: un system prompt que convierte cualq
 ## Licencia
 
 Apache 2.0. El pack completo vive en https://github.com/archangeliondiastreon-ux/MR-BYAKKO
+
+## BYAKKO ENGINE incluido
+
+Subi el modelo con `--engine` y el repo viaja con el runtime completo
+en la carpeta `engine/`: `Engine.cs` (C# 5 puro, cero dependencias),
+`build.cmd` (compila con el csc.exe de fabrica de Windows) y
+`engine.cmd` (arranca: boot AAA, FPS = tok/s, telemetria CPU/GPU/VRAM,
+presets ULTRA/ALTO/ECO, benchmark BYAKKO MARK con grado S/A/B/C,
+stress test y logros).
+
+    python hf-model\subir.py tu-usuario/byakko-game --engine --gguf models\BYAKKO-GAME.gguf
+
+El que descarga el modelo se lleva el motor: compila con un comando
+y corre el LLM COMO un triple A.

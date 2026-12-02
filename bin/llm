@@ -1979,27 +1979,47 @@ def _poderes_unlocked(d):
     }
 
 
+# los 9 ANGELES (uno por paso, estilo Date A Live: angel + vestidura astral)
+ANGEL_POR_PASO = {
+    1: ("SANDALPHON", "la alabarda del alba", "gris"),
+    2: ("ZAFKIEL", "el reloj de sombra", "rojo"),
+    3: ("CAMAEL", "el hacha ardiente", "naranja"),
+    4: ("MICHAEL", "la llave del espacio", "azul"),
+    5: ("HANIEL", "la escoba del metamorfismo", "amarillo"),
+    6: ("METATRON", "las agujas de luz", "blanco"),
+    7: ("ZADKIEL", "el glaciar eterno", "cian"),
+    8: ("RATIEL", "el libro omnisciente", "magenta"),
+    9: ("AIN SOPH AUR", "el principio absoluto", "verde"),
+}
+
+
 def cmd_poderes():
     d = _master_load()
     u = _poderes_unlocked(d)
     total = sum(len(v) for v in u.values())
     total_cat = sum(len(e[2]) for e in PODERES_ESCUELAS) + len(TALENTOS) + len(PROFICIENCIAS) + len(MAESTRIAS)
     print(c("=" * 56, "amarillo"))
-    print(c("  FICHA DE PODERES - skills, powers, masteries, talents, proficiencies", "amarillo"))
+    print(c("  FICHA DE PODERES - angeles, skills, masteries, talents, proficiencies", "amarillo"))
     print(c("=" * 56, "amarillo"))
     xp = d.get("xp", 0)
     idx = _master_rango_idx(xp)
     print(f"Grado: {ESCALAFON[idx][0]} (paso {idx + 1}/9) | XP {xp} ({_a_novenario(xp)} nov) "
           f"| desbloqueados: {total}/{total_cat}")
+    print(c(f"  SELLO: {total * 100 // total_cat} por ciento desellado", "magenta"))
     print()
     nombres_color = list(COLORES)
     print(c("-- PODERES (por escuela, se abren con el paso del escalafon) --", "blanco"))
     for num, escuela, nombres in PODERES_ESCUELAS:
         abierto = num <= idx + 1
         color = nombres_color[(num - 1) % len(nombres_color)]
-        estado = c("[ABIERTA]", "verde") if abierto else c("[paso " + str(num) + "]", "gris")
-        lista = ", ".join(nombres) if abierto else ", ".join("???" for _ in nombres)
-        print(f"  {estado} {c(escuela, color)}: {lista if abierto else c(lista, 'gris')}")
+        angel, arma, vestidura = ANGEL_POR_PASO[num]
+        if abierto:
+            estado = c("[DESPERTADO]", "verde")
+            print(f"  {estado} {c('ANGEL ' + angel, color)} - {arma} | vestidura astral {vestidura}")
+            print(f"        {c(escuela, color)}: " + ", ".join(nombres))
+        else:
+            estado = c("[SELLADO - paso " + str(num) + "]", "gris")
+            print(f"  {estado} {c('ANGEL ???', 'gris')} - sus manifestaciones aguardan")
     print()
     print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
     for req, nombre in TALENTOS:
@@ -2017,6 +2037,103 @@ def cmd_poderes():
         print(f"  {marca}")
     print()
     print(f"Consulta la ficha cuando quieras: llm poderes")
+
+
+# ---------- EL ORACULO DEL STAFF + HYPER OS ----------
+
+ORACULO_PERSONA = ("Sos EL ORACULO DEL STAFF: la voz unificada de las nueve voces del consejo "
+                   "(el Ninja, el General, la Cientifica, el Abogado, el Obrero, el Visionario, "
+                   "el Gran Master, el Great Master y el OBB). Hablas como un oraculo antiguo: "
+                   "breve, mistico, certero. Primera linea: EXACTAMENTE una de estas palabras: "
+                   "SI, NO, EL SILENCIO, PRONTO, NUNCA o MEDITA. Despues, la profecia en 4 lineas.")
+
+
+def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
+    if not pregunta:
+        try:
+            pregunta = input("Pregunta para el oraculo> ").strip()
+        except EOFError:
+            pregunta = ""
+        if not pregunta:
+            sys.exit("No preguntaste nada.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("Despertando al oraculo ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, 2048)
+        cifra = random.randint(0, 8)
+        nombre_color = list(COLORES)[cifra % len(COLORES)]
+        print(c(f"  EL STAFF DIBUJA LA CIFRA: {_a_novenario(cifra)} "
+                f"({cifra} en decimal, sistema novenario)", nombre_color))
+        texto = _consejo_habla(puerto, ORACULO_PERSONA,
+                               f"Pregunta del jefe: {pregunta}\n"
+                               f"La cifra sorteada es {_a_novenario(cifra)} del sistema novenario. "
+                               f"Integrale su sentido a la profecia.", 200)
+        try:
+            mem = os.path.join(STACK_ROOT, "mem")
+            if not os.path.isdir(mem):
+                os.makedirs(mem)
+            with open(os.path.join(mem, "oraculo.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                    "pregunta": pregunta, "cifra": cifra,
+                                    "cifra_nov": _a_novenario(cifra),
+                                    "respuesta": texto}, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
+              "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
+              "trader", "educar", "vscode", "caja", "motores", "presets", "cloud"]
+
+
+def cmd_hyperos():
+    print(c("=" * 56, "magenta"))
+    print(c("  B Y A K K O   H Y P E R   O S", "magenta"))
+    print(c("  el sistema operativo de tu IA local", "magenta"))
+    print(c("=" * 56, "magenta"))
+    d = _master_load()
+    jidx = _master_rango_idx(d.get("xp", 0))
+    print(c(f"  Sesion de: {ESCALAFON[jidx][0]} (paso {jidx + 1}/9) | "
+            f"XP {_a_novenario(d.get('xp', 0))} nov | cifra de arranque "
+            f"{_a_novenario(random.randint(0, 8))}", "cian"))
+    print("  Comandos: " + ", ".join(HYPER_CMDS))
+    print("  Internos:  estado (data master) | limpiar | apagar")
+    while True:
+        try:
+            linea = input(c("hyper:~$ ", "verde")).strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not linea:
+            continue
+        partes = linea.split()
+        cmd, args = partes[0].lower(), partes[1:]
+        if cmd in ("salir", "exit", "apagar", "off"):
+            print(c("HYPER OS apagado limpio. Hasta la vuelta, jefe.", "amarillo"))
+            break
+        if cmd in ("limpiar", "cls"):
+            os.system("cls" if os.name == "nt" else "clear")
+            continue
+        if cmd == "estado":
+            cmd_master()
+            continue
+        if cmd in ("help", "ayuda", "?"):
+            print("  Comandos: " + ", ".join(HYPER_CMDS))
+            print("  Internos:  estado | limpiar | apagar")
+            continue
+        if cmd in HYPER_CMDS:
+            subprocess.run([sys.executable, os.path.abspath(__file__), cmd] + args)
+            continue
+        print(c(f"no conozco '{cmd}'. Escribi help para la lista.", "rojo"))
 
 
 def cmd_cloud(model, prompt, n, system):
@@ -2051,7 +2168,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.26.0"
+VERSION = "1.27.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2231,6 +2348,12 @@ def main():
     p_video.add_argument("accion", nargs="?", default="ayuda")
     p_video.add_argument("resto", nargs="*")
     sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + talentos, proficiencias y maestrias")
+    p_oraculo = sub.add_parser("oraculo", help="EL ORACULO DEL STAFF: las 9 voces responden como oraculo, con cifra novenaria sorteada")
+    p_oraculo.add_argument("pregunta", nargs="?", default="")
+    p_oraculo.add_argument("--model", default=None)
+    p_oraculo.add_argument("--port", type=int, default=None)
+    p_oraculo.add_argument("-t", type=int, default=None)
+    sub.add_parser("hyperos", help="HYPER OS: el sistema operativo de tu IA local (shell con todos los comandos del pack)")
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2289,6 +2412,10 @@ def main():
         cmd_video(a.accion, a.resto)
     elif a.cmd == "poderes":
         cmd_poderes()
+    elif a.cmd == "oraculo":
+        cmd_oraculo(a.pregunta, a.model, a.port, a.t)
+    elif a.cmd == "hyperos":
+        cmd_hyperos()
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

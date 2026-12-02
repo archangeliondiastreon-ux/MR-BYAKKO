@@ -6,6 +6,8 @@
 #   python hf-model\subir.py tu-usuario/byakko-game
 # para subir ademas un GGUF pesado (con resume):
 #   python hf-model\subir.py tu-usuario/byakko-game --gguf models\BYAKKO-GAME-Q4_K_M.gguf
+# para que el modelo viaje con el BYAKKO ENGINE (motor-cs completo, carpeta engine/):
+#   python hf-model\subir.py tu-usuario/byakko-game --engine
 
 import os
 import sys
@@ -59,6 +61,22 @@ def main():
                 repo_type=REPO_TIPO,
             )
             print(f"  ok")
+
+    # el ENGINE viaja con el modelo: la carpeta motor-cs completa
+    if "--engine" in flags or "--todo" in flags:
+        raiz = os.path.dirname(aqui)
+        motor = os.path.join(raiz, "motor-cs")
+        if os.path.isdir(motor):
+            print("subiendo el ENGINE (motor-cs/) al repo, carpeta engine/ ...")
+            api.upload_folder(
+                folder_path=motor,
+                path_in_repo="engine",
+                repo_id=repo_id,
+                repo_type=REPO_TIPO,
+            )
+            print("  ENGINE ok: Engine.cs + build.cmd + engine.cmd en engine/")
+        else:
+            print("aviso: no encuentro motor-cs/ al lado del paquete, el ENGINE no viajo")
 
     if gguf:
         print(f"subiendo GGUF con resume (corta y reanuda solo): {gguf}")
