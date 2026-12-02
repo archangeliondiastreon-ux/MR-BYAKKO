@@ -113,6 +113,10 @@ def main():
         ("CONSEJO Y CONCILIO: 9 voces + EL MASTER (LLM)", lambda: run(["consejo"])),
         ("DATA MASTER: escalafon novenario (base 9)", lambda: run(["master"])),
         ("CHECKER LIST: 9 chequeos con colores", lambda: run(["check"])),
+        ("ESTUDIO IMAGEN: alta fidelidad (FLUX/SDXL)", lambda: run(["imagen"])),
+        ("ESTUDIO VIDEO: corta/une/gif/comprime (ffmpeg)", lambda: run(["video"])),
+        ("MEMORIA EIDETICA: todo lo generado, buscable", lambda: run(["estudio"])),
+        ("PODERES: skills, masteries, talents, proficiencies", lambda: run(["poderes"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

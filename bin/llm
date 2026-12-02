@@ -16,6 +16,7 @@ import argparse
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -1308,6 +1309,7 @@ def master_gana(cantidad, motivo=""):
     """Suma XP a la DATA MASTER (guardada tambien en novenario) y avisa ascenso."""
     d = _master_load()
     antes = _master_rango_idx(d.get("xp", 0))
+    estado_antes = _poderes_unlocked(dict(d))
     d["xp"] = d.get("xp", 0) + cantidad
     if motivo == "sesion":
         d["sesiones"] = d.get("sesiones", 0) + 1
@@ -1319,6 +1321,11 @@ def master_gana(cantidad, motivo=""):
     if despues > antes:
         print(f"\033[33m** ASCENSO: ahora sos {ESCALAFON[despues][0]} "
               f"(paso {despues + 1}/9) | XP {_a_novenario(d['xp'])} en novenario\033[0m")
+    estado_despues = _poderes_unlocked(d)
+    for k in estado_despues:
+        for n_ in estado_despues[k]:
+            if n_ not in estado_antes[k]:
+                print(c(f"** NUEVO {k}: {n_}", "magenta"))
 
 
 def cmd_master(reset=False):
@@ -1339,6 +1346,10 @@ def cmd_master(reset=False):
     print(f"XP: {xp} en decimal = {_a_novenario(xp)} en NOVENARIO")
     print(f"Grado: {nom} (paso {idx + 1} de 9)")
     print(f"Sesiones de consejo: {d.get('sesiones', 0)} | turnos de chat: {d.get('turnos', 0)}")
+    u = _poderes_unlocked(d)
+    total_u = sum(len(v) for v in u.values())
+    total_cat = sum(len(e[2]) for e in PODERES_ESCUELAS) + len(TALENTOS) + len(PROFICIENCIAS) + len(MAESTRIAS)
+    print(f"Ficha de poderes: {total_u}/{total_cat} desbloqueados (llm poderes)")
     print()
     print("Escalafon de los 9 pasos (umbral decimal -> novenario):")
     nombres_color = list(COLORES)
@@ -1594,6 +1605,393 @@ def cmd_consejo(pregunta="", modo="consejo", voces=3, model_query=None, n=280,
                 pass
 
 
+# ---------- BYAKKO ESTUDIO: imagen + video con memoria eidetica ----------
+
+ESTUDIO_DIR = os.path.join(STACK_ROOT, "estudio")
+ESTUDIO_MEM = os.path.join(STACK_ROOT, "mem", "estudio.jsonl")
+
+IMAGEN_PRESETS = {
+    "flux": {
+        "desc": "FLUX.1-schnell: fidelidad maxima, 4 pasos. ~7 GB + encoders (~12 GB total)",
+        "archivos": [
+            ("city96/FLUX.1-schnell-gguf", "flux1-schnell-Q4_K_S.gguf"),
+            ("comfyanonymous/flux-text-encoders", "clip_l.safetensors"),
+            ("city96/t5-v1_1-xxl-encoder-gguf", "t5-v1_1-xxl-encoder-Q5_K_M.gguf"),
+            ("black-forest-labs/FLUX.1-schnell", "ae.safetensors"),
+        ],
+    },
+    "sdxl": {
+        "desc": "SDXL base 1.0: alta fidelidad, un solo archivo de ~7 GB",
+        "archivos": [
+            ("stabilityai/stable-diffusion-xl-base-1.0", "sd_xl_base_1.0.safetensors"),
+        ],
+    },
+    "sd15": {
+        "desc": "SD 1.5: rapido y liviano (~4 GB), para pruebas",
+        "archivos": [
+            ("stable-diffusion-v1-5/stable-diffusion-v1-5", "v1-5-pruned-emaonly.safetensors"),
+        ],
+    },
+}
+
+
+def _sd_bin():
+    cand = []
+    env = os.environ.get("BYAKKO_SD")
+    if env:
+        cand.append(env)
+    for root in ("bin", "motores"):
+        d = os.path.join(STACK_ROOT, root)
+        if os.path.isdir(d):
+            for dirpath, _, names in os.walk(d):
+                for n in names:
+                    if n.lower() in ("sd.exe", "sd"):
+                        cand.append(os.path.join(dirpath, n))
+    for c2 in cand:
+        if c2 and os.path.isfile(c2):
+            return c2
+    return shutil.which("sd")
+
+
+def _ffmpeg_bin():
+    w = shutil.which("ffmpeg")
+    if w:
+        return w
+    env = os.environ.get("BYAKKO_FFMPEG")
+    if env and os.path.isfile(env):
+        return env
+    for root in ("pack", "motores"):
+        d = os.path.join(STACK_ROOT, root)
+        if os.path.isdir(d):
+            for dirpath, _, names in os.walk(d):
+                for n in names:
+                    if n.lower() in ("ffmpeg.exe", "ffmpeg"):
+                        return os.path.join(dirpath, n)
+    return None
+
+
+def _estudio_log(entrada):
+    try:
+        mem = os.path.join(STACK_ROOT, "mem")
+        if not os.path.isdir(mem):
+            os.makedirs(mem)
+        with open(ESTUDIO_MEM, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _estudio_leer():
+    entradas = []
+    try:
+        with open(ESTUDIO_MEM, encoding="utf-8") as f:
+            for linea in f:
+                linea = linea.strip()
+                if linea:
+                    entradas.append(json.loads(linea))
+    except Exception:
+        pass
+    return entradas
+
+
+def _imagen_setup(preset):
+    info = IMAGEN_PRESETS[preset]
+    carpeta = os.path.join(STACK_ROOT, "models", "imagen", preset)
+    if not os.path.isdir(carpeta):
+        os.makedirs(carpeta)
+    for repo, nombre in info["archivos"]:
+        dest = os.path.join(carpeta, nombre)
+        url = f"{HF}/{repo}/resolve/main/{nombre}"
+        print(f"Bajando {repo}/{nombre} ...")
+        dl(url, dest)
+    print(f"Listo: preset {preset} en {carpeta}")
+
+
+def _imagen_crear(prompt, preset="sdxl", seed=None, pasos=None, cfg=None,
+                  w=1024, h=1024, init=None, fuerza=0.75, out=None,
+                  sdargs=None, silencioso=False):
+    sd = _sd_bin()
+    if not sd:
+        sys.exit("ERROR: no encuentro el motor de imagen (sd de stable-diffusion.cpp).\n"
+                 "Dejalo como sd.exe junto a bin/ o apuntalo con BYAKKO_SD.")
+    if preset not in IMAGEN_PRESETS:
+        sys.exit("Preset invalido: " + ", ".join(IMAGEN_PRESETS))
+    carpeta = os.path.join(STACK_ROOT, "models", "imagen", preset)
+    archivos = {os.path.basename(a[1]).lower(): os.path.join(carpeta, a[1])
+                for a in IMAGEN_PRESETS[preset]["archivos"]}
+    faltan = [a[1] for a in IMAGEN_PRESETS[preset]["archivos"]
+              if not os.path.isfile(os.path.join(carpeta, a[1]))]
+    if faltan:
+        sys.exit("Faltan archivos del preset " + preset + ": " + ", ".join(faltan) +
+                 f"\nBajalos con: llm imagen --setup --preset {preset}")
+    if not os.path.isdir(ESTUDIO_DIR):
+        os.makedirs(ESTUDIO_DIR)
+    if seed is None:
+        seed = random.randint(1, 2**31 - 1)
+    if out is None:
+        out = os.path.join(ESTUDIO_DIR,
+                           f"imagen-{time.strftime('%Y%m%d-%H%M%S')}-s{seed}.png")
+    if preset == "flux":
+        pasos = pasos or 4
+        cfg = 1.0
+        modelo = archivos["flux1-schnell-q4_k_s.gguf"]
+        args = ["-m", modelo,
+                "--clip_l", archivos["clip_l.safetensors"],
+                "--t5xxl", archivos["t5-v1_1-xxl-encoder-q5_k_m.gguf"],
+                "--vae", archivos["ae.safetensors"]]
+    elif preset == "sdxl":
+        pasos = pasos or 30
+        cfg = 7.0 if cfg is None else cfg
+        modelo = archivos["sd_xl_base_1.0.safetensors"]
+        args = ["-m", modelo]
+    else:
+        pasos = pasos or 20
+        cfg = 7.0 if cfg is None else cfg
+        modelo = archivos["v1-5-pruned-emaonly.safetensors"]
+        args = ["-m", modelo]
+    args += ["-p", prompt, "-W", str(w), "-H", str(h), "-s", str(seed),
+             "--steps", str(pasos), "--cfg-scale", str(cfg),
+             "-t", str(os.cpu_count()), "-o", out]
+    if init:
+        args += ["--init-img", init, "--strength", str(fuerza)]
+    if sdargs:
+        args += sdargs
+    if not silencioso:
+        print(f"Generando con {preset} (seed {seed}, {pasos} pasos, {w}x{h}) ...")
+    r = subprocess.run([sd] + args)
+    if r.returncode != 0 or not os.path.isfile(out):
+        sys.exit("ERROR: el motor de imagen fallo (codigo " + str(r.returncode) + ")")
+    _estudio_log({"tipo": "imagen", "fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "prompt": prompt, "preset": preset, "seed": seed,
+                  "pasos": pasos, "cfg": cfg, "w": w, "h": h,
+                  "init": init or "", "archivo": out})
+    print(c("Imagen guardada: " + out, "verde"))
+    print(f"Registrada en la memoria eidetica (mem/estudio.jsonl). Seed {seed}: "
+          "con el mismo prompt y seed, sale exactamente la misma imagen.")
+    return out
+
+
+def cmd_imagen(prompt="", preset="sdxl", seed=None, pasos=None, cfg=None,
+               w=1024, h=1024, init=None, fuerza=0.75, out=None, setup=False,
+               cerebro=False, n=1):
+    if setup:
+        _imagen_setup(preset)
+        return
+    if not prompt:
+        try:
+            prompt = input("Descripcion de la imagen> ").strip()
+        except EOFError:
+            prompt = ""
+        if not prompt:
+            sys.exit("No me diste ninguna descripcion.")
+    if cerebro:
+        mejorado = cloud_once("mistral-small-latest",
+                              [{"role": "system",
+                                "content": "Sos un director de arte. Convertis la idea del usuario "
+                                           "en un prompt de imagen en INGLES, estilo fotografía "
+                                           "profesional: sujeto, luz, lente, encuadre, detalle, "
+                                           "calidad. Maximo 60 palabras. Respondes SOLO el prompt."},
+                               {"role": "user", "content": prompt}], 120)
+        if mejorado:
+            print(c("Prompt mejorado por el cerebro: " + mejorado, "amarillo"))
+            prompt = mejorado
+        else:
+            print(c("Sin MISTRAL_API_KEY: uso tu descripcion tal cual.", "gris"))
+    for i in range(max(1, n)):
+        if n > 1:
+            print(f"\n--- imagen {i + 1}/{n} ---")
+        _imagen_crear(prompt, preset, seed if seed is not None else None,
+                      pasos, cfg, w, h, init, fuerza, out)
+
+
+def cmd_estudio(buscar="", rehacer=0, limite=20):
+    entradas = _estudio_leer()
+    if not entradas:
+        print("Memoria eidetica vacia. Genera algo: llm imagen \"un tigre en Palermo\"")
+        return
+    if rehacer:
+        if rehacer < 1 or rehacer > len(entradas):
+            sys.exit(f"Numero invalido: hay {len(entradas)} entradas.")
+        e = entradas[rehacer - 1]
+        if e.get("tipo") != "imagen":
+            sys.exit("Solo puedo rehacer imagenes (la entrada no es de tipo imagen).")
+        print(c(f"Rehaciendo exacto: \"{e['prompt']}\" (seed {e['seed']}, {e['preset']})", "amarillo"))
+        _imagen_crear(e["prompt"], e.get("preset", "sdxl"), e.get("seed"),
+                      e.get("pasos"), e.get("cfg"), e.get("w", 1024), e.get("h", 1024),
+                      e.get("init") or None, out=e.get("archivo"))
+        return
+    if buscar:
+        b = buscar.lower()
+        entradas = [e for e in entradas
+                    if b in json.dumps(e, ensure_ascii=False).lower()]
+        print(c(f"Filtro: '{buscar}' -> {len(entradas)} coincidencia(s)", "amarillo"))
+    print(c(f"MEMORIA EIDETICA: {len(entradas)} registro(s)", "amarillo"))
+    for i, e in enumerate(entradas[-limite:], start=max(1, len(entradas) - limite + 1)):
+        detalle = e.get("archivo") or json.dumps(e, ensure_ascii=False)[:60]
+        print(f"  {i:4d} | {e.get('fecha', '')} | {e.get('tipo', '?'):6s} | "
+              f"{e.get('preset', e.get('accion', '')):5s} | seed {e.get('seed', '-')} | {detalle}")
+
+
+def cmd_video(accion, resto):
+    if not accion or accion in ("ayuda", "help"):
+        print("Acciones: info | cortar | unir | gif | audio | comprimir | frames | reversa")
+        print("  llm video info entrada.mp4")
+        print("  llm video cortar entrada.mp4 00:00:10 00:01:30 salida.mp4")
+        print("  llm video unir salida.mp4 parte1.mp4 parte2.mp4 ...")
+        print("  llm video gif entrada.mp4 salida.gif [segundos] [ancho]")
+        print("  llm video audio entrada.mp4 salida.mp3")
+        print("  llm video comprimir entrada.mp4 salida.mp4")
+        print("  llm video frames entrada.mp4 carpeta [fps]")
+        print("  llm video reversa entrada.mp4 salida.mp4")
+        return
+    ff = _ffmpeg_bin()
+    if not ff:
+        sys.exit("ERROR: no encuentro ffmpeg. Instalalo o apuntalo con BYAKKO_FFMPEG.")
+    try:
+        if accion == "info":
+            r = subprocess.run([ff, "-i", resto[0]], capture_output=True, text=True)
+            print(r.stderr[-2000:])
+        elif accion == "cortar":
+            inp, ini, fin, out = resto[0], resto[1], resto[2], resto[3]
+            subprocess.run([ff, "-y", "-ss", ini, "-to", fin, "-i", inp, "-c", "copy", out], check=True)
+        elif accion == "unir":
+            out, partes = resto[0], resto[1:]
+            lista = os.path.join(ESTUDIO_DIR, "concat.txt")
+            if not os.path.isdir(ESTUDIO_DIR):
+                os.makedirs(ESTUDIO_DIR)
+            with open(lista, "w") as f:
+                for q in partes:
+                    f.write("file '" + os.path.abspath(q).replace("'", "'\\''") + "'\n")
+            subprocess.run([ff, "-y", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy", out], check=True)
+        elif accion == "gif":
+            inp, out = resto[0], resto[1]
+            seg = resto[2] if len(resto) > 2 else "5"
+            ancho = resto[3] if len(resto) > 3 else "480"
+            subprocess.run([ff, "-y", "-t", seg, "-i", inp,
+                            "-vf", f"fps=12,scale={ancho}:-1:flags=lanczos", out], check=True)
+        elif accion == "audio":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-vn", "-acodec", "libmp3lame", "-q:a", "4", out], check=True)
+        elif accion == "comprimir":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-c:v", "libx264", "-crf", "28",
+                            "-preset", "medium", "-c:a", "aac", "-b:a", "128k", out], check=True)
+        elif accion == "frames":
+            inp, carpeta = resto[0], resto[1]
+            fps = resto[2] if len(resto) > 2 else "2"
+            if not os.path.isdir(carpeta):
+                os.makedirs(carpeta)
+            subprocess.run([ff, "-y", "-i", inp, "-vf", f"fps={fps}",
+                            os.path.join(carpeta, "frame_%05d.png")], check=True)
+        elif accion == "reversa":
+            inp, out = resto[0], resto[1]
+            subprocess.run([ff, "-y", "-i", inp, "-vf", "reverse", "-af", "areverse", out], check=True)
+        else:
+            sys.exit("Accion desconocida: " + accion + " (llm video ayuda)")
+    except IndexError:
+        sys.exit("Faltan argumentos para '" + accion + "'. Mirá: llm video ayuda")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"ERROR: ffmpeg fallo (codigo {e.returncode})")
+    _estudio_log({"tipo": "video", "fecha": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "accion": accion, "args": resto})
+    print(c("Listo. Registrado en la memoria eidetica.", "verde"))
+
+
+# ---------- FICHA DE PODERES: skills, powers, masteries, talents, proficiencies ----------
+
+# 9 escuelas x 9 poderes = 81 powers, uno por paso del escalafon
+PODERES_ESCUELAS = [
+    (1, "ELEMENTALES", ["PIROKINESIS", "CRIOKINESIS", "ELECTROKINESIS", "HIDROKINESIS",
+                        "GEOKINESIS", "AEROKINESIS", "FOTOKINESIS", "UMBRAKINESIS", "TOXIKINESIS"]),
+    (2, "MENTALES", ["TELEPATIA", "TELEQUINESIS", "PRECOGNICION", "POSTCOGNICION",
+                     "MENTALISMO", "ILUSION", "POSICION MENTAL", "ABSORCION MENTAL", "SUENO LUCIDO"]),
+    (3, "FISICAS", ["SUPERFUERZA", "SUPERVELOCIDAD", "INVULNERABILIDAD", "REGENERACION",
+                    "AGILIDAD FELINA", "SENTIDOS AGUDOS", "RESPIRACION ACUATICA", "ADAPTACION", "VIBRA-LAMINA"]),
+    (4, "ESPACIO-TIEMPO", ["TELETRANSPORTE", "CRONOQUINESIS", "GRAVITACION", "MAGNETOKINESIS",
+                           "Grito SONICO", "PROBABILIDAD", "CAMBIO DE FASE", "PORTALES", "CAMPO DE FUERZA"]),
+    (5, "BIOTRANSFORMACION", ["METAMORFOSIS", "INVISIBILIDAD", "FANTASMAL", "CRECIMIENTO",
+                              "ENCOGIMIENTO", "ARMADURA ORGANICA", "ALAS", "COLA PRENSIL", "ECOLOCACION"]),
+    (6, "ENERGIA", ["EXPLOSION DE MANA", "RAYO DESINTEGRADOR", "ABSORCION DE ENERGIA", "CONDUCCION",
+                    "NOVA", "ESCUDO REFLECTANTE", "CANON CARGADO", "AURA ARDIENTE", "DESCARGA EMP"]),
+    (7, "COSMICAS", ["VUELO COSMICO", "MANIPULACION ESTELAR", "AGUJERO NEGRO", "VIAJE DIMENSIONAL",
+                     "VISION MICROSCOPICA", "VISION TELESCOPICA", "CONSCIENCIA COSMICA", "LEYES FISICAS", "PUNTO CERO"]),
+    (8, "DIVINAS", ["CURACION DIVINA", "RESURRECCION", "BENDICION", "SENTENCIA",
+                    "JUICIO FINAL", "CREACION", "DESTRUCCION", "OMNILENGUA", "PRESENCIA"]),
+    (9, "ABSOLUTAS", ["OMNIPOTENCIA PARCIAL", "OMNISCIENCIA", "OMNIPRESENCIA", "REALIDAD",
+                      "CERO ABSOLUTO", "ETERNIDAD", "TRASCENDENCIA", "VOLUNTAD UNICA", "EL NUEVE"]),
+]
+
+# talentos: pasivos por sesiones de consejo
+TALENTOS = [(1, "VENDEDOR NATO"), (2, "NEGOCIADOR"), (3, "ESTRATEGA"), (5, "ORADOR"),
+            (8, "RECLUTADOR"), (12, "MAGNATE"), (18, "ESTRATEGA SUPREMO"),
+            (25, "LEYENDA URBANA"), (40, "INMORTAL DEL CONSEJO")]
+
+# proficiencias: por turnos de chat
+PROFICIENCIAS = [(10, "CHARLA FLUIDA"), (50, "CONVERSACION PRO"), (150, "DUELO DE PALABRAS"),
+                 (400, "RETORICA"), (1000, "ORATORIA"), (2500, "PALABRA DE ACERO"),
+                 (6000, "LENGUAJE PERFECTO"), (15000, "POLIGLOTA"), (40000, "VERBO CREADOR")]
+
+# maestrias: por obras en la memoria eidetica del estudio
+MAESTRIAS = [(1, "PRIMERA OBRA"), (5, "ARTESANO"), (15, "ESTUDIISTA"), (40, "DIRECTOR"),
+             (100, "PRODUCTOR"), (250, "MAGNATE DEL ESTUDIO"), (600, "AUTEUR"),
+             (1500, "VISIONARIO"), (4000, "DIOS DEL ESTUDIO")]
+
+
+def _poderes_unlocked(d):
+    xp = d.get("xp", 0)
+    paso = _master_rango_idx(xp) + 1
+    ses = d.get("sesiones", 0)
+    tur = d.get("turnos", 0)
+    est = len(_estudio_leer())
+    poderes = [n for num, _, nombres in PODERES_ESCUELAS if num <= paso for n in nombres]
+    return {
+        "PODER": poderes,
+        "TALENTO": [n for req, n in TALENTOS if ses >= req],
+        "PROFICIENCIA": [n for req, n in PROFICIENCIAS if tur >= req],
+        "MAESTRIA": [n for req, n in MAESTRIAS if est >= req],
+    }
+
+
+def cmd_poderes():
+    d = _master_load()
+    u = _poderes_unlocked(d)
+    total = sum(len(v) for v in u.values())
+    total_cat = sum(len(e[2]) for e in PODERES_ESCUELAS) + len(TALENTOS) + len(PROFICIENCIAS) + len(MAESTRIAS)
+    print(c("=" * 56, "amarillo"))
+    print(c("  FICHA DE PODERES - skills, powers, masteries, talents, proficiencies", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    print(f"Grado: {ESCALAFON[idx][0]} (paso {idx + 1}/9) | XP {xp} ({_a_novenario(xp)} nov) "
+          f"| desbloqueados: {total}/{total_cat}")
+    print()
+    nombres_color = list(COLORES)
+    print(c("-- PODERES (por escuela, se abren con el paso del escalafon) --", "blanco"))
+    for num, escuela, nombres in PODERES_ESCUELAS:
+        abierto = num <= idx + 1
+        color = nombres_color[(num - 1) % len(nombres_color)]
+        estado = c("[ABIERTA]", "verde") if abierto else c("[paso " + str(num) + "]", "gris")
+        lista = ", ".join(nombres) if abierto else ", ".join("???" for _ in nombres)
+        print(f"  {estado} {c(escuela, color)}: {lista if abierto else c(lista, 'gris')}")
+    print()
+    print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
+    for req, nombre in TALENTOS:
+        marca = c("[OK] " + nombre, "verde") if d.get("sesiones", 0) >= req else c(f"[{req} sesiones] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(c("-- PROFICIENCIAS (por turnos de chat) --", "blanco"))
+    for req, nombre in PROFICIENCIAS:
+        marca = c("[OK] " + nombre, "verde") if d.get("turnos", 0) >= req else c(f"[{req} turnos] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(c("-- MAESTRIAS (por obras en la memoria eidetica) --", "blanco"))
+    for req, nombre in MAESTRIAS:
+        marca = c("[OK] " + nombre, "verde") if len(_estudio_leer()) >= req else c(f"[{req} obras] {nombre}", "gris")
+        print(f"  {marca}")
+    print()
+    print(f"Consulta la ficha cuando quieras: llm poderes")
+
+
 def cmd_cloud(model, prompt, n, system):
     key = os.environ.get("MISTRAL_API_KEY")
     if not key:
@@ -1626,7 +2024,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.24.0"
+VERSION = "1.25.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -1784,6 +2182,28 @@ def main():
     p_vscode.add_argument("model", nargs="?", default=None)
     p_vscode.add_argument("--port", type=int, default=8080)
     sub.add_parser("check", help="CHECKER LIST: 9 chequeos del stack con la biblioteca de colores")
+    p_imagen = sub.add_parser("imagen", help="BYAKKO ESTUDIO: genera imagenes de alta fidelidad (FLUX/SDXL con stable-diffusion.cpp)")
+    p_imagen.add_argument("prompt", nargs="?", default="")
+    p_imagen.add_argument("--preset", choices=["flux", "sdxl", "sd15"], default="sdxl")
+    p_imagen.add_argument("--seed", type=int, default=None)
+    p_imagen.add_argument("--pasos", type=int, default=None)
+    p_imagen.add_argument("--cfg", type=float, default=None)
+    p_imagen.add_argument("-W", "--ancho", type=int, default=1024)
+    p_imagen.add_argument("-H", "--alto", type=int, default=1024)
+    p_imagen.add_argument("--init", default=None, help="imagen inicial para editar (img2img)")
+    p_imagen.add_argument("--fuerza", type=float, default=0.75)
+    p_imagen.add_argument("-o", "--salida", default=None)
+    p_imagen.add_argument("--setup", action="store_true", help="descarga los archivos del preset")
+    p_imagen.add_argument("--cerebro", action="store_true", help="el LLM mejora tu prompt (requiere MISTRAL_API_KEY)")
+    p_imagen.add_argument("--n", type=int, default=1)
+    p_estudio = sub.add_parser("estudio", help="MEMORIA EIDETICA: todo lo generado, buscable y reproducible")
+    p_estudio.add_argument("--buscar", default="")
+    p_estudio.add_argument("--rehacer", type=int, default=0, help="regenera la entrada N exacta (mismo prompt y seed)")
+    p_estudio.add_argument("--limite", type=int, default=20)
+    p_video = sub.add_parser("video", help="BYAKKO ESTUDIO VIDEO: corta/une/gif/audio/comprime/reversa con ffmpeg")
+    p_video.add_argument("accion", nargs="?", default="ayuda")
+    p_video.add_argument("resto", nargs="*")
+    sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + talentos, proficiencias y maestrias")
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -1833,6 +2253,15 @@ def main():
         cmd_master(a.reset)
     elif a.cmd == "check":
         cmd_check()
+    elif a.cmd == "imagen":
+        cmd_imagen(a.prompt, a.preset, a.seed, a.pasos, a.cfg, a.ancho, a.alto,
+                   a.init, a.fuerza, a.salida, a.setup, a.cerebro, a.n)
+    elif a.cmd == "estudio":
+        cmd_estudio(a.buscar, a.rehacer, a.limite)
+    elif a.cmd == "video":
+        cmd_video(a.accion, a.resto)
+    elif a.cmd == "poderes":
+        cmd_poderes()
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

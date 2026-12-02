@@ -35,7 +35,11 @@ echo   23) ENGINE v2: benchmark BYAKKO MARK (grado S/A/B/C)
 echo   24) CONSEJO Y CONCILIO: 9 voces + EL MASTER (LLM)
 echo   25) DATA MASTER: escalafon novenario (base 9)
 echo   26) CHECKER LIST: 9 chequeos con colores
-echo   27) Salir
+echo   27) ESTUDIO IMAGEN: alta fidelidad (FLUX/SDXL)
+echo   28) ESTUDIO VIDEO: corta/une/gif/comprime (ffmpeg)
+echo   29) MEMORIA EIDETICA: todo lo generado, buscable
+echo   30) PODERES: skills, masteries, talents, proficiencies
+echo   31) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -64,7 +68,11 @@ if "%OP%"=="23" pushd motor-cs & call engine.cmd --bench & popd
 if "%OP%"=="24" bin\llm.cmd consejo
 if "%OP%"=="25" bin\llm.cmd master
 if "%OP%"=="26" bin\llm.cmd check
-if "%OP%"=="27" exit /b 0
+if "%OP%"=="27" bin\llm.cmd imagen
+if "%OP%"=="28" bin\llm.cmd video
+if "%OP%"=="29" bin\llm.cmd estudio
+if "%OP%"=="30" bin\llm.cmd poderes
+if "%OP%"=="31" exit /b 0
 echo.
 pause
 goto menu

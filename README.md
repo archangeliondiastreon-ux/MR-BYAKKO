@@ -761,3 +761,40 @@ llm check                                                  checklist con colores
 
 El XP suma solo: +2 por turno de chat, +30 consejo, +40 concilio,
 +50 modo master. Cuando cruzas un umbral, ascendes de paso.
+
+## BYAKKO ESTUDIO: imagen, video y FICHA DE PODERES (1.25.0)
+
+Como Firefly, pero local y tuyo: el estudio genera imagenes de muy
+alta fidelidad en tu GPU, edita video, y TODO queda en la memoria
+eidetica. Encima, tu ficha de personaje con powers estilo wiki.
+
+- **ESTUDIO IMAGEN** (`llm imagen "descripcion"`): motor local
+  stable-diffusion.cpp (sd.exe junto a bin/ o variable BYAKKO_SD).
+  Presets: **flux** (FLUX.1-schnell, fidelidad maxima, 4 pasos),
+  **sdxl** (SDXL base, un archivo de ~7 GB) y **sd15** (rapido).
+  `--setup` baja los archivos con resume; `--init foto.jpg` edita
+  una imagen existente (img2img con `--fuerza`); `--cerebro` hace
+  que el LLM convierta tu idea en un prompt profesional en ingles
+  (necesita MISTRAL_API_KEY); `--n 4` genera una tira de variantes.
+- **ESTUDIO VIDEO** (`llm video ayuda`): ffmpeg para cortar, unir,
+  gif, extraer audio, comprimir, sacar frames y reversa.
+- **MEMORIA EIDETICA** (`llm estudio`): cada imagen y cada edicion
+  quedan registradas en `mem/estudio.jsonl` con prompt, seed,
+  preset y pasos. Buscas con `--buscar`, y `--rehacer N` vuelve a
+  generar la entrada N EXACTA (mismo prompt + seed = misma imagen).
+- **FICHA DE PODERES** (`llm poderes`): 81 powers estilo Superpower
+  Wiki en 9 escuelas (Elementales, Mentales, Fisicas, Espacio-Tiempo,
+  Biotransformacion, Energia, Cosmicas, Divinas y Absolutas), una
+  escuela por paso del escalafon. Mas 9 TALENTOS (por sesiones de
+  consejo), 9 PROFICIENCIAS (por turnos de chat) y 9 MAESTRIAS (por
+  obras en la memoria eidetica). Cada desbloqueo te salta en el chat.
+
+```
+llm imagen --setup --preset flux          baja FLUX.1-schnell + encoders
+llm imagen "un tigre tomando mate en Palermo" --cerebro
+llm imagen --init retrato.jpg --fuerza 0.5 "mismo retrato, luz de atardecer"
+llm video cortar video.mp4 00:00:10 00:01:30 corte.mp4
+llm estudio --buscar tigre                memoria eidetica
+llm estudio --rehacer 3                   regenera la entrada 3 exacta
+llm poderes                               tu ficha completa
+```
