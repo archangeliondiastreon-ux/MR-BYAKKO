@@ -53,7 +53,8 @@ echo   41) MOTOR HYPER DEPORTIVO: alto rango, a fondo
 echo   42) FORMATO .NIN: data master del cero al nueve
 echo   43) AI: el desguace de IAs (Apache y otros)
 echo   44) RED 5D: multi-string de todos tus chats + logger VRAM
-echo   45) Salir
+echo   45) CONSOLA DE LA VRAM: vigila el dinamo (biblioteca)
+echo   46) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -100,7 +101,8 @@ if "%OP%"=="41" bin\llm.cmd deportivo
 if "%OP%"=="42" bin\llm.cmd nin
 if "%OP%"=="43" bin\llm.cmd ai
 if "%OP%"=="44" bin\llm.cmd red5d
-if "%OP%"=="45" exit /b 0
+if "%OP%"=="45" bin\llm.cmd vram
+if "%OP%"=="46" exit /b 0
 echo.
 pause
 goto menu

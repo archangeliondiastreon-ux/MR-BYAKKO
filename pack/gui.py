@@ -131,6 +131,7 @@ def main():
         ("FORMATO .NIN: data master del cero al nueve", lambda: run(["nin"])),
         ("AI: el desguace de IAs (Apache y otros)", lambda: run(["ai"])),
         ("RED 5D: multi-string de tus chats + logger VRAM", lambda: run(["red5d"])),
+        ("CONSOLA DE LA VRAM: vigila el dinamo de 8 GB", lambda: run(["vram"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

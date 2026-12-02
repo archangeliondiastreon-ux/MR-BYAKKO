@@ -1160,3 +1160,25 @@ llm poderes                               tu ficha completa
   `llm red5d "texto"` para plantar algo ademas.
 - Sin RTX visible, el multi-string corre igual y el logger avisa que
   todo va por CPU/APU.
+
+## CONSOLA DE LA VRAM - BIBLIOTECA VRAMLIB (1.31.3)
+
+- **"Usa python y otros, pero como biblioteca"**: la consola de la
+  VRAM ahora ES una biblioteca Python de verdad, `bin/vramlib.py`,
+  stdlib pura, cero dependencias. Se importa desde cualquier script
+  o se corre sola como consola: `python bin/vramlib.py` o `llm vram`
+  (opcion 45 del PORTABLE, boton en la GUI).
+- **La biblioteca expone**: `muestra()` (toma una lectura real de
+  nvidia-smi: timestamp, % GPU, VRAM usada/total, temperatura,
+  vatios), `log_csv()` (agrega la fila al CSV con header automatico),
+  `leer_csv()`, `resumen()` (muestras, VRAM min/prom/max, temp y
+  vatios maximos) y `tabla()` (ultimas N filas, lista para mostrar).
+- **La consola REPL**: estado | log [n] | resumen | vigilancia
+  (muestreo continuo, Ctrl+C para volver) | refresco <seg> | salir.
+- **RED 5D y el DINAMO delegan en la biblioteca**: `_dinamo_muestra()`
+  ya no lleva codigo propio, llama a `vramlib.muestra()` +
+  `vramlib.log_csv()`. Una sola fuente de verdad para la historia de
+  la 4070 en `mem/dinamo.csv`.
+- Aislada con cuidado: `bin/llm` la carga con SourceFileLoader desde
+  su misma carpeta; si no esta, el pack sigue andando y el resto del
+  codigo lo detecta (`vramlib is None`).

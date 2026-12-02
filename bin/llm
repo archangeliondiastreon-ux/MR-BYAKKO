@@ -13,6 +13,7 @@ Uso:
 """
 
 import argparse
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -1977,27 +1978,24 @@ def cmd_hyperstart(model_query=None):
 
 
 DINAMO_CSV = os.path.join(STACK_ROOT, "mem", "dinamo.csv")
+try:
+    _vl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vramlib.py")
+    _loader = importlib.machinery.SourceFileLoader("vramlib", _vl)
+    vramlib = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader("vramlib", _loader))
+    _loader.exec_module(vramlib)
+except Exception:
+    vramlib = None
 
 
 def _dinamo_muestra():
-    """LOGGER DEL DINAMO (la RTX de 8 GB): toma una muestra y la agrega al CSV."""
-    try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=timestamp,utilization.gpu,"
-                              "memory.used,memory.total,temperature.gpu,power.draw",
-                              "--format=csv,noheader,nounits"],
-                             capture_output=True, timeout=5)
-        if out.returncode == 0:
-            fila = ",".join(x.strip() for x in
-                            out.stdout.decode(errors="replace").strip().split("\n")[0].split(","))
-            os.makedirs(os.path.dirname(DINAMO_CSV), exist_ok=True)
-            nuevo = not os.path.exists(DINAMO_CSV)
-            with open(DINAMO_CSV, "a", encoding="utf-8") as f:
-                if nuevo:
-                    f.write("timestamp,gpu_pct,vram_usada_mb,vram_total_mb,temp_c,watts\n")
-                f.write(fila + "\n")
-            return fila
-    except Exception:
-        pass
+    """LOGGER DEL DINAMO (la RTX de 8 GB), via la biblioteca vramlib."""
+    if vramlib is None:
+        return None
+    fila = vramlib.muestra()
+    if fila:
+        vramlib.log_csv(DINAMO_CSV, fila)
+        return ",".join(str(fila[c]) for c in vramlib.CAMPOS)
     return None
 
 
@@ -3317,7 +3315,7 @@ HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poder
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
               "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi",
-              "cpu", "deportivo", "nin", "ai", "red5d"]
+              "cpu", "deportivo", "nin", "ai", "red5d", "vram"]
 
 
 def cmd_ai():
@@ -3345,6 +3343,14 @@ def cmd_ai():
         print(c("Inventario completo: ai/DESGUACE.md", "magenta"))
     else:
         print("No encuentro aipero/DESGUACE.md: el desguace esta vacio.")
+
+
+def cmd_vram():
+    """CONSOLA DE LA VRAM: la biblioteca vramlib en modo consola."""
+    if vramlib is None:
+        sys.exit("ERROR: no encuentro bin/vramlib.py junto a bin/llm.")
+    print(c("Biblioteca cargada: vramlib (stdlib pura, cero dependencias)", "gris"))
+    vramlib.consola(ruta_csv=DINAMO_CSV)
 
 
 def cmd_hyperos():
@@ -3422,7 +3428,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.31.2"
+VERSION = "1.31.3"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3647,6 +3653,7 @@ def main():
     p_aip = sub.add_parser("ai", help="AI: el desguace de IAs - fierros Apache/MIT y otros, pedazo por pedazo")
     p_r5 = sub.add_parser("red5d", help="RED 5D: el MULTI-STRING de muchos chats de todo tipo de tu cuenta + logger del DINAMO de 8 GB de VRAM")
     p_r5.add_argument("plantar", nargs="?", default="")
+    p_vr = sub.add_parser("vram", help="CONSOLA DE LA VRAM: biblioteca vramlib en modo consola (estado, log, resumen, vigilancia)")
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -3733,6 +3740,8 @@ def main():
         cmd_ai()
     elif a.cmd == "red5d":
         cmd_red5d(a.plantar)
+    elif a.cmd == "vram":
+        cmd_vram()
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":
