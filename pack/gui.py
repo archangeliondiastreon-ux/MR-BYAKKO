@@ -130,6 +130,7 @@ def main():
         ("MOTOR HYPER DEPORTIVO: alto rango, a fondo", lambda: run(["deportivo"])),
         ("FORMATO .NIN: data master del cero al nueve", lambda: run(["nin"])),
         ("AI: el desguace de IAs (Apache y otros)", lambda: run(["ai"])),
+        ("RED 5D: multi-string de tus chats + logger VRAM", lambda: run(["red5d"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

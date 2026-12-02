@@ -1139,3 +1139,24 @@ llm poderes                               tu ficha completa
     5 pasos para desguazar cualquier IA nueva.
 - La ficha de poderes ahora muestra las **seis ramas**: KINESIS 66,
   MAGIAS 855, MASTERIES 667, CIENCIAS 387, TALENTOS 53, HYPER 58.
+
+## RED 5D: EL MULTI-STRING Y EL LOGGER DEL DINAMO (1.31.1)
+
+- **La quinta dimension** (`llm red5d`, opcion 44 del PORTABLE, boton
+  en la GUI): la RED crece de 4D a 5D. Los ejes 1-4 siguen siendo
+  LOGICA / SONIDO / ORDEN / TIEMPO; el **eje 5 es D5 MULTI-STRING**:
+  muchos chats de todo tipo de tu cuenta tejidos en un solo hilo.
+- **Multi-string**: escanea chat-log/ y mem/ y clasifica cada chat
+  por tipo (chat, consejo, oraculo, obrero, estudio, engine, bench,
+  engrama, ...) con archivos, KB y tokens aproximados por tipo, y el
+  total de conversacion viva de la cuenta.
+- **Ahi entra el LOGGER DEL DINAMO (la RTX de 8 GB de VRAM)**: en
+  cada corrida de la RED 5D toma una muestra real de la grafica
+  (timestamp, % GPU, VRAM usada/total, temperatura, vatios) y la
+  agrega a `mem/dinamo.csv`, un CSV que crece corrida a corrida: la
+  historia completa de lo que la 4070 hizo mientras tus chats vivian.
+- **Cierre novenario**: el resumen del multi-string se planta en la
+  RED: los 4 ejes sienten al quinto. Tambien acepta
+  `llm red5d "texto"` para plantar algo ademas.
+- Sin RTX visible, el multi-string corre igual y el logger avisa que
+  todo va por CPU/APU.
