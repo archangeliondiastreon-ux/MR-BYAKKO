@@ -44,6 +44,11 @@ def run_engine():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_engine_bench():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "motor-cs", "engine.cmd"), "--bench"],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def run_caja():
     subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "caja-cs", "caja.cmd"), "--demo"],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
@@ -98,6 +103,7 @@ def main():
         ("OBRERO VIDEOJUEGO: bot autonomo (95% del trabajo)", lambda: run(["obrero", "--ngl", "999", "--cpu-moe", "-c", "4096", "--auto"])),
         ("OBRERO C# nativo (compilado, cero dependencias)", lambda: run_obrero_cs()),
         ("BYAKKO ENGINE: el LLM corre como un triple A", lambda: run_engine()),
+        ("ENGINE v2: benchmark BYAKKO MARK (grado S/A/B/C)", lambda: run_engine_bench()),
         ("BYAKKO CAJA: la virtual box de la IA (sandbox)", lambda: run_caja()),
         ("OBRERO BLINDADO: autonomo DENTRO de la CAJA", lambda: run_obrero_caja()),
         ("VS CODE: enchufar la IA local al editor (Continue/Cline)", lambda: run_vscode()),

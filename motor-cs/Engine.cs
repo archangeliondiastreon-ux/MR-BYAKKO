@@ -1,11 +1,14 @@
 // ============================================================
-//  BYAKKO ENGINE v1.0 - el LLM corre en tu PC COMO un AAA, en C#
+//  BYAKKO ENGINE v2.0 - el LLM corre en tu PC COMO un AAA, en C#
 //  No es un juego de texto: es el runtime del motor presentado
 //  como un videojuego triple A:
 //    - Boot de motor: chequeos en pantalla (motor, GPU, nucleos)
 //    - FPS en vivo: tokens por segundo contados como frames
 //    - Telemetria: CPU %, GPU % y VRAM como medidores de juego
 //    - Presets de calidad: ULTRA / ALTO / ECO (temperatura, presupuesto)
+//    - Benchmark BYAKKO MARK: tok/s promedio, 1% lows, grado S/A/B/C
+//    - Stress test: carga sostenida con telemetria en vivo
+//    - Logros persistentes (mem/achievements.txt) estilo consola
 //    - Streaming token a token desde KoboldCpp / llama-server
 //    - SOLO loopback. Sin telemetria externa, sin dependencias
 //
@@ -75,7 +78,7 @@ namespace Byakko
 
     class Engine
     {
-        const string VERSION = "1.0";
+        const string VERSION = "2.0";
         static string Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
         static string LogDir = Path.Combine(Root, "chat-log");
 
@@ -85,6 +88,13 @@ namespace Byakko
         int fpsVueltas = 0;
         double fpsPico = 0;
         bool mostrarTelemetria = true;
+
+        // v2: benchmark, stress y logros
+        List<double> fpsHistoria = new List<double>();
+        HashSet<string> presetsUsados = new HashSet<string>();
+        int tokensTotales = 0;
+        List<string> logros = new List<string>();
+        string LogrosPath = Path.Combine(Root, "mem", "achievements.txt");
 
         // preset de calidad (como graficos de un AAA)
         string preset = "ULTRA";
@@ -228,6 +238,211 @@ namespace Byakko
             return msgs.ToString();
         }
 
+        // ---------------- logros ----------------
+
+        void CargarLogros()
+        {
+            try
+            {
+                if (File.Exists(LogrosPath))
+                {
+                    string[] lineas = File.ReadAllLines(LogrosPath);
+                    foreach (string l in lineas)
+                    {
+                        string t = l.Trim();
+                        if (t != "" && !logros.Contains(t)) logros.Add(t);
+                    }
+                }
+            }
+            catch { }
+            if (logros.Count == 0) Logro("FIRST_BOOT", "Primer arranque del motor");
+        }
+
+        void Logro(string id, string titulo)
+        {
+            if (logros.Contains(id)) return;
+            logros.Add(id);
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("   [LOGRO DESBLOQUEADO] " + titulo + " (" + logros.Count + ")");
+            Console.ResetColor();
+            try
+            {
+                if (!Directory.Exists(Path.GetDirectoryName(LogrosPath)))
+                    Directory.CreateDirectory(Path.GetDirectoryName(LogrosPath));
+                File.AppendAllText(LogrosPath, id + " | " + titulo + Environment.NewLine);
+            }
+            catch { }
+        }
+
+        void VerLogros()
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("\n   ===== LOGROS DESBLOQUEADOS (" + logros.Count + ") =====");
+            Console.ResetColor();
+            if (logros.Count == 0) Console.WriteLine("   todavia ninguno. Ponele pilas.");
+            foreach (string l in logros) Console.WriteLine("   [OK] " + l);
+        }
+
+        void ChequearPresets()
+        {
+            if (presetsUsados.Contains("ULTRA") && presetsUsados.Contains("ALTO") && presetsUsados.Contains("ECO"))
+                Logro("TODOS_LOS_PRESETS", "Probaste los 3 presets de calidad");
+        }
+
+        // ---------------- benchmark / stress ----------------
+
+        // corre un prompt aislado (sin history) y devuelve FPS medidos
+        double CorrerPrompt(string prompt, int maxTokens)
+        {
+            var sw = Stopwatch.StartNew();
+            string reply = PostStreamFps("/v1/chat/completions", BuildBodySolo(prompt, maxTokens));
+            sw.Stop();
+            double secs = sw.Elapsed.TotalSeconds;
+            int frames = reply.Length / 4;
+            double fps = secs > 0 ? frames / secs : 0;
+            if (fps > 0)
+            {
+                fpsHistoria.Add(fps);
+                if (fps > fpsPico) fpsPico = fps;
+            }
+            return fps;
+        }
+
+        string BuildBodySolo(string prompt, int maxTokens)
+        {
+            return "{\"model\":\"local\",\"max_tokens\":" + maxTokens
+                + ",\"temperature\":" + temperatura.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                + ",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"" + MiniJson.Escape(prompt) + "\"}]}";
+        }
+
+        string[] BenchPrompts()
+        {
+            return new string[]
+            {
+                "Escribi 3 palabras sobre el mar.",
+                "Deci un color y un animal.",
+                "Cuanto es 2 mas 2? Una linea.",
+                "Nombra una ciudad de Argentina.",
+                "Escribi hola en 3 idiomas.",
+                "Una frase corta motivacional.",
+                "Que se desayuna en Buenos Aires?",
+                "Escribi un haiku minimo.",
+                "Nombra 3 frutas.",
+                "Un chiste en una linea."
+            };
+        }
+
+        void Bench(int n)
+        {
+            if (n < 1) n = 1;
+            if (n > 100) n = 100;
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("\n   ===== BENCHMARK: BYAKKO MARK (" + n + " corridas) =====");
+            Console.ResetColor();
+            string[] prompts = BenchPrompts();
+            var lista = new List<double>();
+            for (int i = 0; i < n; i++)
+            {
+                string prompt = prompts[i % prompts.Length];
+                Console.ForegroundColor = ConsoleColor.Cyan;
+                Console.Write("\n   corrida " + (i + 1).ToString("00") + "/" + n.ToString("00") + ": \"");
+                Console.ResetColor();
+                double fps = 0;
+                try { fps = CorrerPrompt(prompt, 64); }
+                catch (Exception e)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("[X] " + e.Message);
+                    Console.ResetColor();
+                    continue;
+                }
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("\" -> " + fps.ToString("0.0") + " FPS");
+                Console.ResetColor();
+                lista.Add(fps);
+            }
+            if (lista.Count == 0)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("\n   [X] ninguna corrida pudo ejecutarse.");
+                Console.ResetColor();
+                return;
+            }
+            double suma = 0;
+            foreach (double f in lista) suma += f;
+            double prom = suma / lista.Count;
+            var ordenada = new List<double>(lista);
+            ordenada.Sort();
+            int peores = Math.Max(1, (int)Math.Round(ordenada.Count * 0.01));
+            double lowSuma = 0;
+            for (int i = 0; i < peores; i++) lowSuma += ordenada[i];
+            double low1 = lowSuma / peores;
+            double mark = Math.Round(prom * 100);
+            string grado = mark > 1000 ? "S" : (mark > 500 ? "A" : (mark > 200 ? "B" : "C"));
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("\n   +--------------------------------------+");
+            Console.WriteLine("   |        INFORME BYAKKO MARK           |");
+            Console.WriteLine("   +--------------------------------------+");
+            Console.ResetColor();
+            Console.WriteLine("   corridas: " + lista.Count + " | promedio: " + prom.ToString("0.0") + " FPS | 1% low: " + low1.ToString("0.0") + " FPS");
+            Console.WriteLine("   pico de sesion: " + fpsPico.ToString("0.0") + " FPS | preset: " + preset);
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("   BYAKKO MARK: " + mark.ToString("0") + "  >>  GRADO " + grado);
+            Console.ResetColor();
+            if (grado == "S") Console.WriteLine("   (grado S: tu laptop corre el LLM como si nada)");
+            Logro("BENCH_CORRIDO", "Corriste el benchmark BYAKKO MARK");
+            try
+            {
+                var rep = new StringBuilder();
+                rep.AppendLine("BYAKKO ENGINE v" + VERSION + " - benchmark " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                rep.AppendLine("preset: " + preset + " | motor: " + baseUrl);
+                for (int i = 0; i < lista.Count; i++)
+                    rep.AppendLine(string.Format("corrida {0:00}: {1:0.0} FPS", i + 1, lista[i]));
+                rep.AppendLine("promedio: " + prom.ToString("0.0") + " FPS | 1% low: " + low1.ToString("0.0") + " FPS | pico: " + fpsPico.ToString("0.0") + " FPS");
+                rep.AppendLine("BYAKKO MARK: " + mark.ToString("0") + " (grado " + grado + ")");
+                File.AppendAllText(Path.Combine(LogDir, "bench-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log"), rep.ToString(), Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        void Stress(int seg)
+        {
+            if (seg < 5) seg = 5;
+            if (seg > 3600) seg = 3600;
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("\n   ===== STRESS TEST (" + seg + " segundos a fuego) =====");
+            Console.ResetColor();
+            DateTime limite = DateTime.Now.AddSeconds(seg);
+            int vueltas = 0;
+            var st = Stopwatch.StartNew();
+            while (DateTime.Now < limite)
+            {
+                try { CorrerPrompt("Contestame con una sola palabra cualquiera.", 32); }
+                catch
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("\n   [X] el motor se rindio antes que vos.");
+                    Console.ResetColor();
+                    break;
+                }
+                vueltas++;
+                Console.Write("\r   vueltas: " + vueltas + " | " + Cpu() + " | " + Gpu() + "      ");
+            }
+            st.Stop();
+            Console.WriteLine();
+            int tomadas = Math.Min(vueltas, fpsHistoria.Count);
+            if (vueltas > 0 && tomadas > 0)
+            {
+                double suma = 0;
+                for (int i = fpsHistoria.Count - tomadas; i < fpsHistoria.Count; i++) suma += fpsHistoria[i];
+                double sostenido = suma / tomadas;
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("   [STRESS OK] " + vueltas + " vueltas en " + st.Elapsed.TotalSeconds.ToString("0") + "s | FPS sostenido: " + sostenido.ToString("0.0") + " tok/s");
+                Console.ResetColor();
+            }
+            Logro("STRESS_CORRIDO", "Sobreviviste al stress test del motor");
+        }
+
         // ---------------- HUD ----------------
 
         void Banner()
@@ -297,6 +512,7 @@ namespace Byakko
             Console.ForegroundColor = ConsoleColor.DarkCyan;
             Console.WriteLine("   Comandos: /ultra | /alto | /eco   (presets de calidad)");
             Console.WriteLine("             /temp 0.0-2.0 | /fps (telemetria on/off) | /reset | /exit");
+            Console.WriteLine("   v2:       /bench [n] (BYAKKO MARK) | /stress [seg] | /logros | /settings");
             Console.ResetColor();
         }
 
@@ -304,10 +520,14 @@ namespace Byakko
 
         int Run(string[] args)
         {
+            bool modoBench = false, modoStress = false;
+            int benchN = 10, stressSeg = 60;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i].StartsWith("--url=")) baseUrl = args[i].Substring(6);
                 else if (args[i] == "--url") { i++; if (i < args.Length) baseUrl = args[i]; }
+                else if (args[i] == "--bench") { modoBench = true; if (i + 1 < args.Length) { int v; if (int.TryParse(args[i + 1], out v)) { benchN = v; i++; } } }
+                else if (args[i] == "--stress") { modoStress = true; if (i + 1 < args.Length) { int v2; if (int.TryParse(args[i + 1], out v2)) { stressSeg = v2; i++; } } }
             }
             Banner();
             Uri u = new Uri(baseUrl);
@@ -320,6 +540,9 @@ namespace Byakko
             }
             Boot();
             if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
+            CargarLogros();
+            if (modoBench) { Bench(benchN); return 0; }
+            if (modoStress) { Stress(stressSeg); return 0; }
             string logPath = Path.Combine(LogDir, "engine-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             Console.WriteLine();
             Ayuda();
@@ -336,9 +559,9 @@ namespace Byakko
                 user = user.Trim();
 
                 if (user == "/exit" || user == "/quit") break;
-                if (user == "/ultra") { preset = "ULTRA"; temperatura = 0.8; presupuesto = 512; Console.WriteLine("   preset: ULTRA (graficos al mango)"); continue; }
-                if (user == "/alto") { preset = "ALTO"; temperatura = 0.7; presupuesto = 384; Console.WriteLine("   preset: ALTO (equilibrio)"); continue; }
-                if (user == "/eco") { preset = "ECO"; temperatura = 0.5; presupuesto = 200; Console.WriteLine("   preset: ECO (ahorro)"); continue; }
+                if (user == "/ultra") { preset = "ULTRA"; temperatura = 0.8; presupuesto = 512; presetsUsados.Add("ULTRA"); ChequearPresets(); Console.WriteLine("   preset: ULTRA (graficos al mango)"); continue; }
+                if (user == "/alto") { preset = "ALTO"; temperatura = 0.7; presupuesto = 384; presetsUsados.Add("ALTO"); ChequearPresets(); Console.WriteLine("   preset: ALTO (equilibrio)"); continue; }
+                if (user == "/eco") { preset = "ECO"; temperatura = 0.5; presupuesto = 200; presetsUsados.Add("ECO"); ChequearPresets(); Console.WriteLine("   preset: ECO (ahorro)"); continue; }
                 if (user.StartsWith("/temp "))
                 {
                     double t;
@@ -346,6 +569,31 @@ namespace Byakko
                         System.Globalization.CultureInfo.InvariantCulture, out t) && t >= 0 && t <= 2)
                     { temperatura = t; Console.WriteLine("   temperatura: " + t.ToString("0.0")); }
                     else Console.WriteLine("   temperatura entre 0 y 2");
+                    continue;
+                }
+                if (user.StartsWith("/bench"))
+                {
+                    int n = 10;
+                    string[] p = user.Split(' ');
+                    if (p.Length > 1) int.TryParse(p[1], out n);
+                    Bench(n);
+                    continue;
+                }
+                if (user.StartsWith("/stress"))
+                {
+                    int s2 = 60;
+                    string[] p2 = user.Split(' ');
+                    if (p2.Length > 1) int.TryParse(p2[1], out s2);
+                    Stress(s2);
+                    continue;
+                }
+                if (user == "/logros") { VerLogros(); continue; }
+                if (user == "/settings")
+                {
+                    Console.WriteLine("   ---- SETTINGS DEL MOTOR ----");
+                    Console.WriteLine("   preset: " + preset + " | temperatura: " + temperatura.ToString("0.0") + " | presupuesto: " + presupuesto + " frames");
+                    Console.WriteLine("   " + PresetInfo());
+                    Console.WriteLine("   cambia con: /ultra | /alto | /eco | /temp N");
                     continue;
                 }
                 if (user == "/fps") { mostrarTelemetria = !mostrarTelemetria; Console.WriteLine("   telemetria: " + (mostrarTelemetria ? "ON" : "OFF")); continue; }
@@ -395,7 +643,11 @@ namespace Byakko
                     fpsProm += fps;
                     fpsVueltas++;
                     if (fps > fpsPico) fpsPico = fps;
+                    fpsHistoria.Add(fps);
                 }
+                if (frames > 0) Logro("PRIMER_TURNO", "Primer frame renderizado por tu LLM");
+                tokensTotales += frames;
+                if (tokensTotales >= 1000) Logro("MIL_FRAMES", "1000 frames acumulados en el motor");
                 Console.ForegroundColor = ConsoleColor.Green;
                 Console.Write("   [TURNO COMPLETO] " + frames + " frames | " + secs.ToString("0.0") + "s | " + fps.ToString("0.0") + " FPS");
                 Console.ResetColor();
@@ -406,7 +658,7 @@ namespace Byakko
 
             Console.ForegroundColor = ConsoleColor.Yellow;
             Console.WriteLine("Motor apagado limpio. FPS promedio de la sesion: "
-                + (fpsVueltas > 0 ? (fpsProm / fpsVueltas).ToString("0.0") : "0") + " tok/s. Hasta la proxima, capo.");
+                + (fpsVueltas > 0 ? (fpsProm / fpsVueltas).ToString("0.0") : "0") + " tok/s | logros: " + logros.Count + ". Hasta la proxima, capo.");
             Console.ResetColor();
             return 0;
         }

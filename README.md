@@ -692,3 +692,33 @@ llm educar --demo     demo offline del corrector, sin red
 
 Cero costo: son ~40 tokens de reglas por sesion y regex puras de la
 stdlib. El chat, el obrero y el trader hablan en cifras de una vez.
+
+## BYAKKO ENGINE v2: benchmark, stress y logros (1.23.0)
+
+El motor se puso las pilas: ahora no solo corre como un triple A,
+tambien se mide como uno.
+
+- **Benchmark BYAKKO MARK** (`--bench [n]` o `/bench [n]`): corre N
+  prompts cortos al motor, mide tok/s por corrida como frames, y
+  calcula promedio, 1% low (el peor percentil, como en los reviews
+  de GPUs) y pico de sesion. Puntaje final `BYAKKO MARK =
+  promedio * 100` con grado **S** (>1000), **A** (>500), **B**
+  (>200) o **C**. Reporte guardado en `chat-log/bench-*.log`.
+- **Stress test** (`--stress [seg]` o `/stress [seg]`): carga
+  sostenida a fuego durante N segundos con telemetria de CPU y GPU
+  en vivo, y reporte de FPS sostenido al final.
+- **Logros persistentes** (`/logros`): estilo consola, guardados en
+  `mem/achievements.txt`. FIRST_BOOT, PRIMER_TURNO, MIL_FRAMES,
+  BENCH_CORRIDO, STRESS_CORRIDO y TODOS_LOS_PRESETS.
+- **`/settings`**: menu de settings del motor (preset, temperatura,
+  presupuesto de frames).
+
+```
+motor-cs\engine.cmd --bench          benchmark de 10 corridas + grado
+motor-cs\engine.cmd --bench 25       benchmark largo
+motor-cs\engine.cmd --stress 120     stress de 2 minutos
+motor-cs\engine.cmd                  modo normal (comandos /bench /stress /logros)
+```
+
+Sigue siendo C# 5 puro compilable con el csc.exe de fabrica, cero
+dependencias, solo loopback. El LLM corre COMO un triple A de verdad.
