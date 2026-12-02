@@ -1101,3 +1101,16 @@ llm poderes                               tu ficha completa
 - Junto con las ramas anteriores (1.30.7): KINESIS 66, MAGIAS 855,
   MASTERIES 667, CIENCIAS 387 — 1.975 powers catalogados por rama,
   cada uno con su rareza isekai y su escuela novenaria.
+
+## RAMA TALENTOS: TALENTS, TRAITS, TRICKS, TREES y TRUCKS (1.30.9)
+
+- **TALENTOS: 53 powers** — la familia completa del listing:
+  Talent Bestowal, Talent Embodiment, Talent Generation, Talent
+  Manipulation, Talent Theft, Supernatural Traits, Hyper Tricking,
+  Trick Arrows, Money Tree Generation, Monster Truck Mimicry, ...:
+  `llm poderes talentos`
+- Filtro combinado: `llm poderes --buscar arrow --rama talentos`
+  (Trick Arrow Proficiency, Trick Arrows, ...).
+- La ficha ahora muestra las **cinco ramas**: KINESIS 66, MAGIAS 855,
+  MASTERIES 667, CIENCIAS 387, TALENTOS 53 — 2.028 powers catalogados
+  por rama, cada uno con rareza isekai y escuela novenaria.

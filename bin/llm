@@ -2536,6 +2536,9 @@ def _poderes_rama(fandom, rama):
         claves = ("science", "physics", "chemistry", "biology", "mathematic",
                   "astronomy", "genetics", "quantum", "atomic", "molecular")
         return [p_ for p_ in fandom if any(k in p_.lower() for k in claves)]
+    if r.startswith("talent") or r.startswith("talento"):
+        claves = ("talent", "trait", "trick", "tree", "truck")
+        return [p_ for p_ in fandom if any(k in p_.lower() for k in claves)]
     return None
 
 
@@ -2544,7 +2547,7 @@ def cmd_poderes(buscar="", rama=""):
     if rama and not buscar:
         lista = _poderes_rama(fandom, rama)
         if lista is None:
-            print("Rama desconocida: " + rama + ". Usá kinesis, magias, masteries o ciencias.")
+            print("Rama desconocida: " + rama + ". Usá kinesis, magias, masteries, ciencias o talentos.")
             return
         print(c("RAMA " + rama.upper() + " DEL CATALOGO FANDOM: " + str(len(lista)) + " powers", "amarillo"))
         for p_ in lista[:40]:
@@ -2614,6 +2617,8 @@ def cmd_poderes(buscar="", rama=""):
         print(c(f"  MASTERIES: {len(mas)} powers (todos los Mastery del listing) -> llm poderes masteries", "verde"))
         cie = _poderes_rama(fandom, "ciencias")
         print(c(f"  CIENCIAS: {len(cie)} powers (science + fisica, quimica, biologia, matematica, astronomia, cuantica: el fuerte) -> llm poderes ciencias", "azul"))
+        tal = _poderes_rama(fandom, "talentos")
+        print(c(f"  TALENTOS: {len(tal)} powers (talents + traits + tricks + trees + trucks del listing) -> llm poderes talentos", "amarillo"))
         print()
     print(c("-- TALENTOS (por sesiones de consejo) --", "blanco"))
     for req, nombre in TALENTOS:
@@ -3290,7 +3295,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.8"
+VERSION = "1.30.9"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3471,7 +3476,7 @@ def main():
     p_video.add_argument("resto", nargs="*")
     p_poderes = sub.add_parser("poderes", help="FICHA DE PODERES: 81 powers en 9 escuelas + el catalogo FANDOM completo (25 mil powers) con buscador")
     p_poderes.add_argument("--buscar", default="")
-    p_poderes.add_argument("rama", nargs="?", default="", help="rama del fandom: kinesis, magias, masteries o ciencias")
+    p_poderes.add_argument("rama", nargs="?", default="", help="rama del fandom: kinesis, magias, masteries, ciencias o talentos")
     p_poderes.add_argument("--rama", dest="rama_flag", default=None, help="alias de rama (para combinar con --buscar)")
     p_oraculo = sub.add_parser("oraculo", help="EL ORACULO DEL STAFF: las 9 voces responden como oraculo, con cifra novenaria sorteada")
     p_oraculo.add_argument("pregunta", nargs="?", default="")
