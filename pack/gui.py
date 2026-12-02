@@ -54,6 +54,11 @@ def run_obrero_caja():
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
 
 
+def run_educar():
+    subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "bin", "llm.cmd"), "educar"],
+                     cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
+
+
 def run_trader():
     subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "bin", "llm.cmd"), "trader"],
                      cwd=ROOT, creationflags=CREATE_NEW_CONSOLE)
@@ -98,6 +103,7 @@ def main():
         ("VS CODE: enchufar la IA local al editor (Continue/Cline)", lambda: run_vscode()),
         ("QUILOMBO: prueba de fuego de la CAJA (ataques)", lambda: run_quilombo()),
         ("TRADER ARST: bot de trading paper (auto, Stellar DEX)", lambda: run_trader()),
+        ("EDUCADOR NUMERICO: el LLM escribe numeros como la gente", lambda: run_educar()),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

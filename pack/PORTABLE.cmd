@@ -30,7 +30,8 @@ echo   18) OBRERO BLINDADO: autonomo DENTRO de la CAJA
 echo   19) VS CODE: enchufar la IA local al editor (Continue/Cline)
 echo   20) QUILOMBO: prueba de fuego de la CAJA (ataques al sandbox)
 echo   21) TRADER ARST: bot de trading paper (auto, Stellar DEX)
-echo   22) Salir
+echo   22) EDUCADOR NUMERICO: fuerza al LLM a escribir numeros bien
+echo   23) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -54,7 +55,8 @@ if "%OP%"=="18" set /p MISION="Mision del jefe> " & pushd obrero-cs & call obrer
 if "%OP%"=="19" bin\llm.cmd vscode
 if "%OP%"=="20" pushd caja-cs & call caja.cmd --quilombo & popd
 if "%OP%"=="21" bin\llm.cmd trader
-if "%OP%"=="22" exit /b 0
+if "%OP%"=="22" bin\llm.cmd educar
+if "%OP%"=="23" exit /b 0
 echo.
 pause
 goto menu

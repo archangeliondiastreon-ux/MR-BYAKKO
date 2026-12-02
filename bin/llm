@@ -261,7 +261,8 @@ def cmd_run(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, device=Non
     port = free_port()
     proc, port = start_server(model, threads, port, ngl, ctx, device, ts, turbo, sm)
     try:
-        for piece, _ in stream(port, [{"role": "user", "content": prompt}], n_predict):
+        for piece, _ in stream(port, [{"role": "system", "content": EDUCAR_REGLAS},
+                                      {"role": "user", "content": prompt}], n_predict):
             sys.stdout.write(piece)
             sys.stdout.flush()
     finally:
@@ -310,7 +311,7 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
     print(f"Modelo: {os.path.basename(model)}")
     print("Comandos: /exit salir | /reset reinicia contexto | /forget olvida la engrama\n")
     mpath = mem_path(model) if mem else None
-    messages = []
+    messages = [{"role": "system", "content": EDUCAR_REGLAS}]
     if mpath and os.path.exists(mpath):
         with open(mpath) as f:
             messages = [json.loads(l) for l in f if l.strip()]
@@ -330,24 +331,32 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
             if user == "/exit":
                 break
             if user == "/reset":
-                messages = []
+                messages = [{"role": "system", "content": EDUCAR_REGLAS}]
                 print("Contexto reiniciado (la engrama en disco se conserva).")
                 continue
             if user == "/forget":
-                messages = []
+                messages = [{"role": "system", "content": EDUCAR_REGLAS}]
                 if mpath and os.path.exists(mpath):
                     os.remove(mpath)
                 print("Engrama borrada. Todo olvidado.")
                 continue
             messages.append({"role": "user", "content": user})
             full = ""
+            linea_num = ""
             for piece, kind in stream(port, messages, n_predict):
                 if kind == "think":
                     sys.stdout.write(f"\033[2m{piece}\033[0m")
                 else:
-                    sys.stdout.write(piece)
-                sys.stdout.flush()
+                    linea_num += piece
+                    while "\n" in linea_num:
+                        i = linea_num.index("\n")
+                        sys.stdout.write(educar_numeros(linea_num[:i]) + "\n")
+                        linea_num = linea_num[i + 1:]
+                    sys.stdout.flush()
                 full += piece
+            if linea_num:
+                sys.stdout.write(educar_numeros(linea_num))
+            sys.stdout.flush()
             messages.append({"role": "assistant", "content": full})
             print()
             if mpath:
@@ -1053,7 +1062,7 @@ def cmd_trader(turnos=0, cada=30, umbral=0.01, max_usdc=50.0, stop_pct=5.0,
                         data=cuerpo, headers={"Content-Type": "application/json"})
                     with urllib.request.urlopen(req, timeout=15) as r:
                         opin = json.loads(r.read().decode("utf-8"))
-                    print("  [CEREBRO] " + opin["choices"][0]["message"]["content"].strip()[:80])
+                    print("  [CEREBRO] " + educar_numeros(opin["choices"][0]["message"]["content"].strip())[:80])
                 except Exception:
                     pass
 
@@ -1081,6 +1090,104 @@ def cmd_trader(turnos=0, cada=30, umbral=0.01, max_usdc=50.0, stop_pct=5.0,
     print("  Ledger completo en: " + ledger)
     print("=" * 62)
     return 0
+
+
+# ---------- EDUCADOR NUMERICO: el LLM escribe numeros como la gente ----------
+EDUCAR_REGLAS = (
+    "REGLAS DE NUMEROS (obligatorias): escribi SIEMPRE cifras, nunca palabras "
+    "(50, no cincuenta). Decimales con punto (1.5, nunca 1,5). Precios de dinero "
+    "con 2 decimales. Nunca escribas 'aproximadamente' ni 'alrededor de' sin la "
+    "cifra exacta. Unidad separada del numero por espacio (50 USDC, 100 ARST, 5%)."
+)
+
+_PALABRAS_NUM = {
+    "cero": "0", "un": "1", "una": "1", "uno": "1", "dos": "2", "tres": "3",
+    "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8",
+    "nueve": "9", "diez": "10", "once": "11", "doce": "12", "trece": "13",
+    "catorce": "14", "quince": "15", "veinte": "20", "veintiuno": "21",
+    "treinta": "30", "cuarenta": "40", "cincuenta": "50", "sesenta": "60",
+    "setenta": "70", "ochenta": "80", "noventa": "90", "cien": "100",
+    "ciento": "100", "doscientos": "200", "trescientos": "300",
+    "quinientos": "500", "mil": "1000", "millon": "1000000",
+    "millones": "1000000", "medio": "0.5", "media": "0.5",
+}
+
+_UNIDADES = r"(?:%|usdc|usdt|usd|ars|arst|pesos|dolares|dolar|grados|km|kg|mb|gb|tokens?|turnos?|grados)"
+
+def educar_numeros(texto):
+    """Corrige la salida del LLM: numeros en palabras -> cifras, coma
+    decimal -> punto, unidad pegada -> separada. Conservador: solo toca
+    lo que esta junto a una unidad o es claramente decimal."""
+    import re as _re
+    if not texto:
+        return texto
+    t = texto
+    # 1) unidad pegada al numero: "50usdc" -> "50 USDC", "5%" ya esta bien
+    t = _re.sub(r"(\d)\s*(usdc|usdt|ars|arst)\b",
+                lambda m: m.group(1) + " " + m.group(2).upper(), t,
+                flags=_re.IGNORECASE)
+    # 2) coma decimal sin espacio: "1,5" -> "1.5" (las listas "1, 2" quedan)
+    t = _re.sub(r"(\d),(\d)(?!\d*\s\d)", r"\1.\2", t)
+    # 3) numero en palabras seguido de unidad: "cincuenta USDC" -> "50 USDC"
+    def _palabra(m):
+        num = _PALABRAS_NUM.get(m.group(1).lower())
+        return (num + " " + m.group(2)) if num else m.group(0)
+    t = _re.sub(r"\b(" + "|".join(_PALABRAS_NUM) + r")\s*(" + _UNIDADES + r")",
+                _palabra, t, flags=_re.IGNORECASE)
+    # 4) "1.5 USDC" con 3+ decimales de dinero y prefijo $/USDC: redondear no;
+    #    eso lo decide el modelo. Solo normalizamos espacios dobles creados.
+    t = _re.sub(r"  +", " ", t)
+    return t
+
+
+def cmd_educar(demo=False):
+    print(BANNER)
+    print(" EDUCADOR NUMERICO: el LLM escribe numeros como la gente.")
+    print()
+    print(" Capa 1 - REGLAS en el system prompt (chat, boss, obrero, trader):")
+    print("   " + EDUCAR_REGLAS[:74])
+    print("   " + EDUCAR_REGLAS[74:])
+    print()
+    print(" Capa 2 - CORRECTOR post-proceso sobre la salida, en vivo:")
+    print("   numeros en palabras + unidad  ->  cifras")
+    print("   coma decimal sin espacio      ->  punto")
+    print("   unidad pegada al numero       ->  espacio y mayuscula")
+    print()
+    ejemplos = [
+        "Te recomiendo invertir cincuenta USDC a un precio de 0,00105",
+        "El saldo es de 1,5% por encima y compro veinte ARST",
+        "Compramos 100usdc y vendimos 50arst, ganancia de 2,5%",
+        "El dolar cripto esta a mil doscientos pesos",
+    ]
+    if demo:
+        print(" DEMO (antes -> despues):")
+        for e in ejemplos:
+            print("   LLM dice : " + e)
+            print("   educado  : " + educar_numeros(e))
+            print()
+        return
+    if not LLAMA_SERVER:
+        print(" [X] No hay llama-server arriba: proba con llm educar --demo")
+        return
+    print(" PRUEBA EN VIVO contra tu modelo local...")
+    try:
+        cuerpo = json.dumps({"model": "local", "stream": False, "max_tokens": 120,
+                             "messages": [
+                                 {"role": "system", "content": EDUCAR_REGLAS},
+                                 {"role": "user", "content":
+                                  "Escribi una recomendacion de inversion con "
+                                  "3 numeros: un monto en USDC, un porcentaje y "
+                                  "un precio en ARST."}]}).encode("utf-8")
+        req = urllib.request.Request(LLAMA_SERVER.rstrip("/") + "/v1/chat/completions",
+                                     data=cuerpo, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        crudo = d["choices"][0]["message"]["content"].strip()
+        print("   LLM dice : " + crudo[:150])
+        print("   educado  : " + educar_numeros(crudo)[:150])
+    except Exception as e:
+        print("   [X] " + str(e) + "  (proba: llm educar --demo)")
+    print()
 
 
 def cmd_caja(resto=None):
@@ -1130,7 +1237,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.21.0"
+VERSION = "1.22.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -1273,6 +1380,8 @@ def main():
     p_motores = sub.add_parser("motores", help="inventario y descarga de motores nativos (C++/C#)")
     p_motores.add_argument("action", nargs="?", default=None, choices=["pull"])
     p_motores.add_argument("nombre", nargs="?", default=None, choices=["kobold", "llamafile"])
+    p_educar = sub.add_parser("educar", help="EDUCADOR NUMERICO: fuerza al LLM a escribir numeros como la gente")
+    p_educar.add_argument("--demo", action="store_true", help="demo offline del corrector")
     p_trader = sub.add_parser("trader", help="BYAKKO TRADER: ARST (peso on-chain) vs stablecoin en el DEX de Stellar (paper, auto)")
     p_trader.add_argument("--turnos", type=int, default=0, help="turnos a correr (0 = infinito)")
     p_trader.add_argument("--cada", type=int, default=30, help="segundos entre turnos (default 30)")
@@ -1323,6 +1432,8 @@ def main():
         cmd_caja(a.resto)
     elif a.cmd == "vscode":
         cmd_vscode(a.model, a.port)
+    elif a.cmd == "educar":
+        cmd_educar(a.demo)
     elif a.cmd == "trader":
         cmd_trader(a.turnos, a.cada, a.umbral, a.max_usdc, a.stop_pct,
                    a.issuer, a.cerebro, a.demo)

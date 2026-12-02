@@ -669,3 +669,26 @@ estrategia en paper: no hay atajos con la plata.
 Esto NO es consejo financiero: es un simulador con datos reales para
 probar estrategias. El peso on-chain puede desviarse por poca
 liquidez, y ahi esta la oportunidad y tambien la trampa.
+
+## EDUCADOR NUMERICO: el LLM escribe numeros como la gente (1.22.0)
+
+Los LLM maltratan los numeros: los escriben en palabras, mezclan coma
+y punto decimales, pegan la unidad a la cifra. El educador lo fuerza
+con dos capas:
+
+- **Capa 1 - REGLAS**: system prompt obligatorio inyectado en chat,
+  run y trader (con /reset y /forget se re-inyectan solas): cifras
+  siempre, punto decimal, dinero con 2 decimales, unidad separada.
+- **Capa 2 - CORRECTOR**: post-proceso en vivo sobre la salida. En el
+  chat corre por linea completa (no parte el streaming). Arregla:
+  "cincuenta USDC" -> "50 USDC", "0,00105" -> "0.00105",
+  "100usdc" -> "100 USDC". Conservador: solo toca numeros junto a
+  unidades o decimales claros, no meta ni prosa.
+
+```
+llm educar            explica las reglas y prueba en vivo contra tu modelo
+llm educar --demo     demo offline del corrector, sin red
+```
+
+Cero costo: son ~40 tokens de reglas por sesion y regex puras de la
+stdlib. El chat, el obrero y el trader hablan en cifras de una vez.
