@@ -938,3 +938,17 @@ llm poderes                               tu ficha completa
   binario pelado), `build_cpp.txt` (como compilarlo con MSVC o
   MinGW), `openai.json` (config para editores compatibles) y
   `LEEME.txt` con endpoints y ejemplos curl. Todo solo loopback.
+
+## RAREZAS ISEKAI y CPU TOTAL (1.30.0)
+
+- **RAREZAS ISEKAI**: como un hexadecimal pero con letras, de la
+  letra de rareza mas baja a la de mas alta denominacion:
+  **F < E < D < C < B < A < S < SS < SSS** (nueve rangos, novenario
+  puro). Cada paso del escalafon es un rango de aventurero estilo
+  isekai: APRENDIZ=F ... OBB - MEISTER OF MASTERS=SSS. La ficha de
+  poderes muestra tu rango y cada power del catalogo FANDOM lleva
+  su letra de rareza (una power SSS vale mas que un dragón).
+- **CPU TOTAL** (`llm cpu`): en vez de la grafica, todo en CPU con
+  **todos los cores e hilos** del procesador (ngl 0, hilos = todos
+  los logicos). Mas lento por token que la 4070, pero no consume
+  un byte de VRAM y deja la GPU libre para el ESTUDIO.

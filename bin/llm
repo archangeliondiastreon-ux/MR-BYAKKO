@@ -1366,6 +1366,7 @@ def _master_rango_idx(xp):
     return idx
 
 
+RAREZAS = ("F", "E", "D", "C", "B", "A", "S", "SS", "SSS")
 NUMEROS_MAESTROS = (11, 22, 33, 44, 55, 66, 77, 88)
 
 
@@ -1423,7 +1424,8 @@ def cmd_master(reset=False):
     nombres_color = list(COLORES)
     for i, (n2, m2) in enumerate(ESCALAFON):
         marca = "  <- estas aca" if i == idx else ""
-        linea = f"  paso {i + 1} | cifra {_a_novenario(i + 1)} | {n2:12s} {m2:6d} XP ({_a_novenario(m2)} nov){marca}"
+        linea = (f"  paso {i + 1} | cifra {_a_novenario(i + 1)} | rango {RAREZAS[i]:3s} | "
+                 f"{n2:12s} {m2:6d} XP ({_a_novenario(m2)} nov){marca}")
         print(c(linea, nombres_color[i % len(nombres_color)]))
     if idx < 8:
         falta = ESCALAFON[idx + 1][1] - xp
@@ -1660,6 +1662,17 @@ def _red4d_pulsar(texto, saltos=2, tope=9):
             resultado[k] = resultado.get(k, 0) + v
     orden = sorted(resultado.items(), key=lambda kv: -kv[1])[:tope]
     return [k for k, _ in orden]
+
+
+def cmd_cpu(model_query=None):
+    """MODO CPU TOTAL: nada de grafica, todo en CPU con todos los cores e hilos."""
+    print(c("=" * 56, "verde"))
+    print(c("  CPU TOTAL - sin grafica, todos los cores e hilos", "verde"))
+    print(c("=" * 56, "verde"))
+    hilos = os.cpu_count() or 8
+    print(f"Motor 100% en CPU: {hilos} hilos (todos los cores logicos), ngl 0.")
+    print(c("Mas lento por token que la 4070, pero no toca un byte de VRAM.", "gris"))
+    cmd_chat(model_query, None, 512, hilos, 0, 4096, True, None, None, False, None)
 
 
 def cmd_hyperstart(model_query=None):
@@ -2238,7 +2251,8 @@ def cmd_poderes(buscar=""):
             print("Sin resultados para: " + buscar)
         for p_ in hits:
             esc = sum(ord(ch) for ch in p_) % 9
-            print(c("  " + p_ + "  (escuela: " + PODERES_ESCUELAS[esc][1] + ")",
+            print(c("  [" + RAREZAS[esc] + "] " + p_ + "  (escuela: "
+                    + PODERES_ESCUELAS[esc][1] + ")",
                     nombres_color[esc % len(nombres_color)]))
         return
     d = _master_load()
@@ -2253,6 +2267,7 @@ def cmd_poderes(buscar=""):
     print(f"Grado: {ESCALAFON[idx][0]} (paso {idx + 1}/9) | XP {xp} ({_a_novenario(xp)} nov) "
           f"| desbloqueados: {total}/{total_cat}")
     print(c(f"  SELLO: {total * 100 // total_cat} por ciento desellado", "magenta"))
+    print(c(f"  Rango isekai (aventurero): {RAREZAS[idx]} - {ESCALAFON[idx][0]}", "verde"))
     print()
     nombres_color = list(COLORES)
     print(c("-- PODERES (por escuela, se abren con el paso del escalafon) --", "blanco"))
@@ -2855,7 +2870,8 @@ def cmd_campeon():
     ganados = sum(1 for _, _, g in CAMPEONATOS if g)
     print()
     print(f"Campeonatos: {ganados}/9 ({_a_novenario(ganados)} nov) | "
-          f"paso {idx + 1}/9 {ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
+          f"rango isekai {RAREZAS[idx]} | paso {idx + 1}/9 {ESCALAFON[idx][0]} | "
+          f"XP {xp} ({_a_novenario(xp)} nov)")
     print(f"Poderes desbloqueados: {poderes_u} | obras eideticas: {obras}")
     if rec.get("mark", 0) > 0:
         print(c(f"Record BYAKKO MARK: {rec['mark']} (grado {rec['grado']}) "
@@ -2875,7 +2891,8 @@ def cmd_campeon():
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
-              "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi"]
+              "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi",
+              "cpu"]
 
 
 def cmd_hyperos():
@@ -2950,7 +2967,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.29.5"
+VERSION = "1.30.0"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3164,6 +3181,8 @@ def main():
     p_gapi = sub.add_parser("geniusapi", help="GENIUS API ENGINE GENERATOR: genera un kit completo de API local (server.cmd + client.py + openai.json + LEEME) para un modelo")
     p_gapi.add_argument("nombre", nargs="?", default="miapi")
     p_gapi.add_argument("--model", default=None)
+    p_cpu = sub.add_parser("cpu", help="CPU TOTAL: sin grafica, todo en CPU con todos los cores e hilos")
+    p_cpu.add_argument("model", nargs="?", default=None)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -3240,6 +3259,8 @@ def main():
         cmd_sagacia(a.situacion, a.model, a.port, a.t, a.n)
     elif a.cmd == "geniusapi":
         cmd_geniusapi(a.nombre, a.model)
+    elif a.cmd == "cpu":
+        cmd_cpu(a.model)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

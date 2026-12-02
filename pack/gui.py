@@ -126,6 +126,7 @@ def main():
         ("SABIDURIA ARTIFICIAL: piensa en 9 capas de sabiduria", lambda: run(["sabiduria"])),
         ("SAGACIDAD ARTIFICIAL: lee entre lineas (9 afinadas)", lambda: run(["sagacia"])),
         ("GENIUS API: genera un kit de API local para un modelo", lambda: run(["geniusapi", "miapi"])),
+        ("CPU TOTAL: sin grafica, todos los cores e hilos", lambda: run(["cpu"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",
