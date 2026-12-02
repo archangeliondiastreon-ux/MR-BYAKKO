@@ -897,3 +897,18 @@ llm poderes                               tu ficha completa
 - El EXP se produce solo con contenido real: cada turno con
   respuesta produce XP y el tanque sube en vivo; si el modelo no
   produce nada, **0 EXP y el contenido no sube**.
+
+### MESA DE CAMPEON y EL SUPERGENIUS (1.29.2)
+
+- **MESA DE CAMPEON** (`llm campeon`): los 9 campeonatos del pack
+  (INICIACION, PALABRA, EL CONSEJO, EL CONCILIO, EIDETICA,
+  BYAKKO MARK A, BYAKKO MARK S, A PRUEBA DE FUEGO y MEISTER OF
+  MASTERS) con [GANO] / [EN CARRERA], el record BYAKKO MARK tomado
+  de los informes del ENGINE v2, y el titulo **MAESTRO CAMPEON**
+  cuando se llevan los nueve.
+- **EL SUPERGENIUS** (`llm genius "objetivo"`): estrategista
+  corredor, supergenio de la tactica. Traza la carrera como un
+  ingeniero de estrategia: diagnostico, tres lineas (RAPIDA,
+  SEGURA, CAMPEON) con su riesgo, y el plan de 9 pasos para ganar
+  por la linea CAMPEON. Escucha la resonancia de la RED 4D y
+  replanta lo aprendido.

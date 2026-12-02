@@ -2356,10 +2356,158 @@ def cmd_oraculo(pregunta="", model_query=None, port=None, t=None):
                 pass
 
 
+GENIUS_PERSONA = ("Sos EL SUPERGENIUS del LLMPack: estrategista corredor, supergenio "
+                  "de la tactica. Pensas como un ingeniero de carrera: diagnostico "
+                  "exacto de la posicion, tres lineas posibles (RAPIDA, SEGURA y "
+                  "CAMPEON) con su riesgo, y el plan de 9 pasos para ganar por la "
+                  "linea CAMPEON. Al hueso, sin relleno, todo accionable.")
+
+
+def cmd_genius(objetivo="", model_query=None, port=None, t=None, n=400, ctx=4096):
+    if not objetivo:
+        try:
+            objetivo = input("Objetivo para el supergenius> ").strip()
+        except EOFError:
+            objetivo = ""
+        if not objetivo:
+            sys.exit("No me diste ningun objetivo.")
+    proc = None
+    try:
+        if port:
+            puerto = port
+        else:
+            model = find_model(model_query)
+            print("Despertando al estrategista corredor ...")
+            proc, puerto = start_server(model, t or os.cpu_count(), free_port(), 0, ctx)
+        resonancia = _red4d_pulsar(objetivo)
+        _red4d_plantar(objetivo)
+        res_linea = ""
+        if resonancia:
+            print(c("RED 4D ensambla: " + ", ".join(resonancia), "azul"))
+            res_linea = "Resonancia de la RED 4D: " + ", ".join(resonancia) + ".\n"
+        print(c("\n== EL SUPERGENIUS traza la carrera ==", "amarillo"))
+        texto = _consejo_habla(puerto, GENIUS_PERSONA,
+                               f"{res_linea}Objetivo del jefe: {objetivo}\n\n"
+                               "Trazá la carrera: 1) diagnostico de la posicion actual, "
+                               "2) tres lineas (RAPIDA, SEGURA, CAMPEON) con el riesgo "
+                               "de cada una, 3) el plan de 9 pasos numerados para ir "
+                               "por la linea CAMPEON.", n)
+        try:
+            _red4d_plantar(objetivo + " " + texto)
+        except Exception:
+            pass
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+
+CAMPEON_PATH = os.path.join(STACK_ROOT, "mem", "campeon.json")
+
+
+def _campeon_load():
+    try:
+        with open(CAMPEON_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"mark": 0, "grado": ""}
+
+
+def _campeon_save(rec):
+    try:
+        with open(CAMPEON_PATH, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+def _campeon_mejor_mark():
+    """Busca el mejor BYAKKO MARK en los informes de bench y guarda el record."""
+    rec = _campeon_load()
+    clog = os.path.join(STACK_ROOT, "chat-log")
+    if os.path.isdir(clog):
+        for nom in os.listdir(clog):
+            if not (nom.startswith("bench-") and nom.endswith(".log")):
+                continue
+            try:
+                with open(os.path.join(clog, nom), encoding="utf-8", errors="replace") as f:
+                    for l in f:
+                        if "BYAKKO MARK:" not in l:
+                            continue
+                        # formato: BYAKKO MARK: 1234 (grado S)
+                        try:
+                            num = int(l.split("BYAKKO MARK:")[1].strip().split(" ")[0])
+                            gra = l.split("grado")[1].strip().strip(")").strip()
+                        except Exception:
+                            continue
+                        if num > rec.get("mark", 0):
+                            rec = {"mark": num, "grado": gra}
+            except Exception:
+                pass
+    _campeon_save(rec)
+    return rec
+
+
+def cmd_campeon():
+    d = _master_load()
+    xp = d.get("xp", 0)
+    idx = _master_rango_idx(xp)
+    rec = _campeon_mejor_mark()
+    logros = set()
+    ach = os.path.join(STACK_ROOT, "mem", "achievements.txt")
+    if os.path.exists(ach):
+        with open(ach, encoding="utf-8", errors="replace") as f:
+            logros = set(l.strip() for l in f if l.strip())
+    turnos = d.get("turnos", 0)
+    sesiones = d.get("sesiones", 0)
+    obras = len(_estudio_leer())
+    poderes_u = sum(len(v) for v in _poderes_unlocked(d).values())
+    CAMPEONATOS = [
+        ("INICIACION", "primer turno de chat", turnos >= 1),
+        ("PALABRA", "100 turnos de chat", turnos >= 100),
+        ("EL CONSEJO", "1 sesion de consejo", sesiones >= 1),
+        ("EL CONCILIO", "9 sesiones de consejo", sesiones >= 9),
+        ("EIDETICA", "1 obra en la memoria eidetica", obras >= 1),
+        ("BYAKKO MARK A", "grado A o S en el benchmark", rec.get("grado", "") in ("A", "S")),
+        ("BYAKKO MARK S", "grado S: correr como triple A", rec.get("grado", "") == "S"),
+        ("A PRUEBA DE FUEGO", "stress corrido (logro STRESS_CORRIDO)", "STRESS_CORRIDO" in logros),
+        ("MEISTER OF MASTERS", "llegar a OBB (40000 XP)", xp >= 40000),
+    ]
+    print(c("=" * 56, "amarillo"))
+    print(c("  MESA DE CAMPEON - el medidor del maestro campeon", "amarillo"))
+    print(c("=" * 56, "amarillo"))
+    for i, (n_c, req, gano) in enumerate(CAMPEONATOS):
+        color = list(COLORES)[i % len(COLORES)]
+        if gano:
+            print(c("  [GANO] " + n_c + " - " + req, "verde"))
+        else:
+            print(c("  [EN CARRERA] " + n_c + " (" + req + ")", color))
+    ganados = sum(1 for _, _, g in CAMPEONATOS if g)
+    print()
+    print(f"Campeonatos: {ganados}/9 ({_a_novenario(ganados)} nov) | "
+          f"paso {idx + 1}/9 {ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
+    print(f"Poderes desbloqueados: {poderes_u} | obras eideticas: {obras}")
+    if rec.get("mark", 0) > 0:
+        print(c(f"Record BYAKKO MARK: {rec['mark']} (grado {rec['grado']}) "
+                "- corrido con el ENGINE v2 (/bench)", "cian"))
+    else:
+        print(c("Record BYAKKO MARK: todavia sin benchmark. Correla: /bench o --bench", "gris"))
+    if ganados == 9:
+        print()
+        print(c("*" * 56, "amarillo"))
+        print(c("   MAESTRO CAMPEON: los 9 campeonatos son tuyos.", "amarillo"))
+        print(c("   No hay corona mas alta en el LLMPack, jefe.", "amarillo"))
+        print(c("*" * 56, "amarillo"))
+    print()
+    print("La mesa se actualiza sola: chat, consejo, estudio, /bench, /stress.")
+
+
 HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poderes",
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
-              "hyperstart"]
+              "hyperstart", "campeon", "genius"]
 
 
 def cmd_hyperos():
@@ -2434,7 +2582,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.29.1"
+VERSION = "1.29.2"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -2626,6 +2774,13 @@ def main():
     p_red4d.add_argument("--pulsar", default="")
     p_hyperstart = sub.add_parser("hyperstart", help="HYPER START: calienta la cache del sistema y arranca el HYPER MIND (10-15 GB) al maximo")
     p_hyperstart.add_argument("model", nargs="?", default=None)
+    sub.add_parser("campeon", help="MESA DE CAMPEON: los 9 campeonatos del pack y el titulo MAESTRO CAMPEON")
+    p_genius = sub.add_parser("genius", help="EL SUPERGENIUS: estrategista corredor, traza la carrera (3 lineas + plan de 9 pasos) para tu objetivo")
+    p_genius.add_argument("objetivo", nargs="?", default="")
+    p_genius.add_argument("--model", default=None)
+    p_genius.add_argument("--port", type=int, default=None)
+    p_genius.add_argument("-t", type=int, default=None)
+    p_genius.add_argument("-n", type=int, default=400)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -2692,6 +2847,10 @@ def main():
         cmd_red4d(a.plantar, a.pulsar)
     elif a.cmd == "hyperstart":
         cmd_hyperstart(a.model)
+    elif a.cmd == "campeon":
+        cmd_campeon()
+    elif a.cmd == "genius":
+        cmd_genius(a.objetivo, a.model, a.port, a.t, a.n)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":
