@@ -366,6 +366,35 @@ def _tanque_exp():
             f"{ESCALAFON[idx][0]} | XP {xp} ({_a_novenario(xp)} nov)")
 
 
+def _kv_uso(port):
+    """Uso de la KV cache (0 a 1) desde /metrics de llama-server; None si no hay dato."""
+    try:
+        out = urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=3)
+        for linea in out.read().decode(errors="replace").split("\n"):
+            if "kv_cache_usage_ratio" in linea:
+                return float(linea.rsplit(" ", 1)[1])
+    except Exception:
+        pass
+    return None
+
+
+def _hilo_linea(port, ctx, hilo, ngl):
+    """Los gigas de VRAM son para seguir el string de la conversacion."""
+    aprox = len(hilo) // 4
+    kv = _kv_uso(port)
+    if kv is not None and ngl > 0:
+        return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+                 + str(aprox) + " tokens) | los gigas de VRAM trabajan para el "
+                 "string: KV al " + str(round(kv * 100, 1)) + "% del contexto ("
+                 + str(ctx) + " tokens)", "azul")
+    if kv is not None:
+        return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+                 + str(aprox) + " tokens) | KV al " + str(round(kv * 100, 1))
+                 + "% del contexto (" + str(ctx) + " tokens)", "azul")
+    return c("STRING DE CONVERSACION: " + str(len(hilo)) + " caracteres (~"
+             + str(aprox) + " tokens) | contexto " + str(ctx) + " tokens", "azul")
+
+
 def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False, device=None, ts=None, turbo=False, sm=None, extra=None):
     model = find_model(model_query)
     proc, port = start_server(model, threads, free_port(), ngl, ctx, device, ts, turbo, sm, extra)
@@ -373,9 +402,16 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
         print("\033[33m** TURBO: flash-attention + KV cache q4_0 + sin warmup. "
               "Último giga exprimido.\033[0m")
     print(f"Modelo: {os.path.basename(model)}")
+    if ngl > 0:
+        print(c("LOS GIGAS DE VRAM SON PARA EL STRING: la KV cache mantiene "
+                "el hilo de la conversacion entero en la grafica.", "azul"))
+    if ctx >= 8192:
+        print(c("MODO A FONDO: compila TODO el lenguaje de la conversacion "
+                "antes de responder (contexto " + str(ctx) + " tokens).", "verde"))
     print(c(_tanque_exp(), "amarillo"))
     print("Comandos: /exit salir | /reset reinicia contexto | /forget olvida la engrama\n")
     mpath = mem_path(model) if mem else None
+    hilo = ""
     messages = [{"role": "system", "content": EDUCAR_REGLAS}]
     if mpath and os.path.exists(mpath):
         with open(mpath) as f:
@@ -423,6 +459,7 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
                 sys.stdout.write(educar_numeros(linea_num))
             sys.stdout.flush()
             messages.append({"role": "assistant", "content": full})
+            hilo += "Vos: " + user + "\nEL: " + full + "\n"
             print()
             if mpath:
                 with open(mpath, "a") as f:
@@ -433,6 +470,7 @@ def cmd_chat(model_query, prompt, n_predict, threads, ngl=0, ctx=8192, mem=False
                 print(c(_tanque_exp(), "amarillo"))
             else:
                 print(c("Sin produccion: 0 EXP. El contenido no sube sin EXP.", "rojo"))
+            print(_hilo_linea(port, ctx, hilo, ngl))
             if not prompt:
                 messages, refreshed = refresh_context(port, messages, ctx)
                 if refreshed:
@@ -3156,7 +3194,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.4"
+VERSION = "1.30.5"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║

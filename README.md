@@ -1028,3 +1028,24 @@ llm poderes                               tu ficha completa
   sobra: nunca mata tu sistema.
 - **start_server ahora acepta parametros extra**: la base queda igual
   para todos los comandos; el deportivo inyecta los suyos dinamicos.
+
+## EL STRING DE CONVERSACION Y LA VRAM (1.30.5)
+
+- **Los gigas de VRAM son para seguir el string de la conversacion**:
+  ahora el chat lo dice y lo mide. Al arrancar (con ngl > 0) anuncia
+  "LOS GIGAS DE VRAM SON PARA EL STRING: la KV cache mantiene el hilo
+  de la conversacion entero en la grafica".
+- **Telemetria real por turno**: despues de cada respuesta, el chat
+  consulta `/metrics` de llama-server y muestra una linea azul:
+  "STRING DE CONVERSACION: N caracteres (~M tokens) | los gigas de
+  VRAM trabajan para el string: KV al X% del contexto (Y tokens)".
+  Mide el uso real de la KV cache, que es exactamente el pedazo de
+  VRAM donde vive la conversacion.
+- **MODO A FONDO**: con contexto de 8192 tokens o mas, el chat anuncia
+  que compila TODO el lenguaje de la conversacion antes de responder.
+  En el MOTOR HYPER DEPORTIVO (ctx 16384) siempre arranca a fondo.
+- **Compilacion a fondo del pack** (verificado en esta version):
+  los 5 bots en C# pasan el scanner C# 5 estricto (sin interpolacion,
+  sin `?.`, sin expression-bodied), la plantilla del cliente C++ del
+  GENIUS API compila limpia con g++ (sintaxis OK), y la CLI y la GUI
+  pasan py_compile.
