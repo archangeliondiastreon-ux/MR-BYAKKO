@@ -124,7 +124,6 @@ namespace LlmPack
             registro.ReadOnly = true;
             registro.ScrollBars = ScrollBars.Vertical;
             registro.WordWrap = false;
-            registro.DetectUrls = false;
             registro.ShortcutsEnabled = true;
             registro.BackColor = Color.FromArgb(14, 14, 20);
             registro.ForeColor = Color.FromArgb(200, 220, 200);
