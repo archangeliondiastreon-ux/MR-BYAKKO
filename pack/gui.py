@@ -127,6 +127,7 @@ def main():
         ("SAGACIDAD ARTIFICIAL: lee entre lineas (9 afinadas)", lambda: run(["sagacia"])),
         ("GENIUS API: genera un kit de API local para un modelo", lambda: run(["geniusapi", "miapi"])),
         ("CPU TOTAL: sin grafica, todos los cores e hilos", lambda: run(["cpu"])),
+        ("MOTOR HYPER DEPORTIVO: alto rango, a fondo", lambda: run(["deportivo"])),
     ]
     for text, fn in buttons:
         tk.Button(win, text=text, command=fn, width=42, anchor="w",

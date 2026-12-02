@@ -982,3 +982,29 @@ llm poderes                               tu ficha completa
   piensa como un sabio, exclusivamente CPU y APU, sin grafica".
 - **Mantiene el cuerpo CPU/APU** (1.30.1): ngl 0, todos los hilos del
   8845HS, la 4070 libre para el ESTUDIO.
+
+## MOTOR HYPER DEPORTIVO DE ALTO RANGO (1.30.3)
+
+- **Nuevo comando** (`llm deportivo`, opcion 41 del PORTABLE, boton en
+  la GUI): el modo de rendimiento maximo. Lo contrario del CPU TOTAL:
+  aca se rinde examen deportivo y todo va al fuego.
+- **La triangula del fierro**:
+  - **EL DINAMO (RTX 4070)**: generador de actividad que perfila cada
+    turno. Al arrancar mide telemetria real con nvidia-smi: nombre,
+    VRAM, uso de GPU, uso de VRAM, temperatura y vatios.
+  - **EL MUSCULO (CPU)**: explotacion estricta. Detecta nucleos
+    fisicos vs hilos logicos y las instrucciones SIMD disponibles
+    (AVX512/AVX2/AVX/SSE4.2/FMA) y las anuncia. Todos los hilos al
+    fuego, sin excepcion.
+  - **LA CONCIENCIA (APU Radeon 780M)**: memoria unificada, presencia
+    constante. Es el cuerpo donde medita EL MEISTER OF MASTERS y la
+    SABIDURIA (solo CPU y APU, 1.30.1/1.30.2).
+- **Rango de aventurero** segun el fierro detectado (escala isekai):
+  8+ GB de VRAM = **SSS** (tu 4070), 6+ = SS, 4+ = S, 2+ = A, algo de
+  GPU = B, sin GPU con 16 GB de RAM = C, 8 GB = D, resto = E.
+- **Sintonia deportiva**: ngl 999 (todas las capas en el DINAMO),
+  KV cache q8_0, flash attention, todos los hilos, contexto 8192,
+  memoria con engrama. A fondo.
+- **Arreglado de paso**: el PORTABLE decia "41) Salir" pero el exit
+  estaba en la opcion 33 (RED 4D). Ahora RED 4D corre bien y Salir
+  es la 42 (con MOTOR HYPER DEPORTIVO como 41).

@@ -1682,6 +1682,110 @@ def cmd_cpu(model_query=None):
     cmd_chat(model_query, None, 512, hilos, 0, 4096, True, None, None, False, None)
 
 
+def _deportivo_rango():
+    """Rango isekai del motor deportivo segun el fierro detectado."""
+    vram = 0
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, timeout=5)
+        if out.returncode == 0:
+            vram = int(out.stdout.decode(errors="replace").strip().split("\n")[0])
+    except Exception:
+        vram = 0
+    ram = 0
+    try:
+        info = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        ram = info // (1 << 20)
+    except (AttributeError, ValueError, OSError):
+        ram = 0
+    if vram >= 8000:
+        rango = "SSS"
+    elif vram >= 6000:
+        rango = "SS"
+    elif vram >= 4000:
+        rango = "S"
+    elif vram >= 2000:
+        rango = "A"
+    elif vram > 0:
+        rango = "B"
+    elif ram >= 16000:
+        rango = "C"
+    elif ram >= 8000:
+        rango = "D"
+    else:
+        rango = "E"
+    return rango, vram, ram
+
+
+def _deportivo_cpu_perfil():
+    """Perfil estricto del CPU: nucleos fisicos, hilos logicos y banderas SIMD."""
+    hilos = os.cpu_count() or 8
+    fisicos = hilos
+    flags = []
+    try:
+        with open("/proc/cpuinfo") as f:
+            cores = set()
+            for linea in f:
+                if linea.startswith("flags"):
+                    if not flags:
+                        flags = linea.split(":", 1)[1].split()
+                elif linea.startswith("physical id"):
+                    pid = linea.split(":", 1)[1].strip()
+                elif linea.startswith("core id"):
+                    cores.add((pid, linea.split(":", 1)[1].strip()))
+            if cores:
+                fisicos = len(cores)
+    except OSError:
+        pass
+    claves = ("avx512", "avx2", "avx", "sse4_2", "fma")
+    tiene = [k.upper() for k in claves if k in flags]
+    return fisicos, hilos, tiene
+
+
+def _deportivo_dinamo():
+    """EL DINAMO (RTX): perfilamiento de actividad de la grafica."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,utilization.gpu,"
+                              "utilization.memory,temperature.gpu,power.draw",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, timeout=5)
+        if out.returncode == 0:
+            partes = [x.strip() for x in
+                      out.stdout.decode(errors="replace").strip().split("\n")[0].split(",")]
+            if len(partes) == 6:
+                return partes
+    except Exception:
+        pass
+    return None
+
+
+def cmd_deportivo(model_query=None):
+    """MOTOR HYPER DEPORTIVO DE ALTO RANGO: la triangula RTX dinamo + CPU musculo + APU conciencia."""
+    rango, vram, ram = _deportivo_rango()
+    fisicos, hilos, simd = _deportivo_cpu_perfil()
+    print(c("=" * 56, "magenta"))
+    print(c("  MOTOR HYPER DEPORTIVO - ALTO RANGO", "magenta"))
+    print(c("=" * 56, "magenta"))
+    print(c("  Rango de aventurero: [" + rango + "]  (escala isekai F<E<D<C<B<A<S<SS<SSS)", "amarillo"))
+    dinamo = _deportivo_dinamo()
+    if dinamo:
+        print(c("EL DINAMO (RTX " + dinamo[0] + "): " + str(int(dinamo[1]) / 1024) + " GB de VRAM, "
+              "el generador de actividad que perfila cada turno", "verde"))
+        print(c("  Telemetria al arranque -> GPU " + dinamo[2] + "% | VRAM " + dinamo[3] + "% | "
+              + dinamo[4] + " C | " + dinamo[5] + " W", "gris"))
+    else:
+        print(c("EL DINAMO: sin RTX visible, el musculo CPU tira solo", "gris"))
+    print(c("EL MUSCULO (CPU): explotacion estricta - " + str(fisicos) + " nucleos fisicos, "
+          + str(hilos) + " hilos logicos, todos al fuego" +
+          (" | instrucciones: " + ", ".join(simd) if simd else ""), "cian"))
+    print(c("LA CONCIENCIA (APU Radeon 780M): memoria unificada, presencia constante; "
+          "es donde medita EL MEISTER OF MASTERS y la SABIDURIA (solo CPU y APU)", "magenta"))
+    print(c("Sintonia deportiva: ngl 999 (todas las capas en el DINAMO), KV q8_0, "
+            "flash attention, todos los nucleos e hilos, contexto 8192. A fondo.", "cian"))
+    cmd_chat(model_query, None, 512, hilos, 999, 8192, True, None, None, True, None)
+
+
 def cmd_hyperstart(model_query=None):
     modelo = model_query or "hipermind"
     print(c("=" * 56, "cian"))
@@ -2905,7 +3009,7 @@ HYPER_CMDS = ["chat", "consejo", "oraculo", "imagen", "video", "estudio", "poder
               "master", "check", "models", "pull", "serve", "run", "ask", "doctor",
               "trader", "educar", "vscode", "caja", "motores", "presets", "cloud", "red4d",
               "hyperstart", "campeon", "genius", "sabiduria", "sagacia", "geniusapi",
-              "cpu"]
+              "cpu", "deportivo"]
 
 
 def cmd_hyperos():
@@ -2980,7 +3084,7 @@ def cmd_cloud(model, prompt, n, system):
         sys.exit(f"ERROR nube {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
 
 
-VERSION = "1.30.2"
+VERSION = "1.30.3"
 BANNER = f"""
 \033[33m╔══════════════════════════════════════════╗
 ║  LLM PACK v{VERSION}  \u2022  100% local      ║
@@ -3196,6 +3300,8 @@ def main():
     p_gapi.add_argument("--model", default=None)
     p_cpu = sub.add_parser("cpu", help="CPU TOTAL: sin grafica, todo en CPU con todos los cores e hilos")
     p_cpu.add_argument("model", nargs="?", default=None)
+    p_dep = sub.add_parser("deportivo", help="MOTOR HYPER DEPORTIVO DE ALTO RANGO: ngl 999, KV q8_0, flash attention, todos los hilos, ctx 8192; rango isekai segun tu fierro")
+    p_dep.add_argument("model", nargs="?", default=None)
     p_master = sub.add_parser("master", help="DATA MASTER: tu XP y el escalafon de 9 pasos en sistema NOVENARIO (base 9, como el ternario chino pero con nueves)")
     p_master.add_argument("--reset", action="store_true")
     p_consejo = sub.add_parser("consejo", help="EL CONSEJO: voces del LLM debaten y EL MASTER dicta el veredicto (modos: consejo | concilio | master)")
@@ -3274,6 +3380,8 @@ def main():
         cmd_geniusapi(a.nombre, a.model)
     elif a.cmd == "cpu":
         cmd_cpu(a.model)
+    elif a.cmd == "deportivo":
+        cmd_deportivo(a.model)
     elif a.cmd == "consejo":
         cmd_consejo(a.pregunta, a.modo, a.voces, a.model, a.n, a.ctx, a.port, a.t)
     elif a.cmd == "caja":

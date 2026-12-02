@@ -49,7 +49,8 @@ echo   37) SABIDURIA ARTIFICIAL: piensa en 9 capas
 echo   38) SAGACIDAD ARTIFICIAL: lee entre lineas (9 afinadas)
 echo   39) GENIUS API: genera un kit de API local para un modelo
 echo   40) CPU TOTAL: sin grafica, todos los cores e hilos
-echo   41) Salir
+echo   41) MOTOR HYPER DEPORTIVO: alto rango, a fondo
+echo   42) Salir
 echo.
 set /p OP="Elegi> "
 if "%OP%"=="1" bin\llm.cmd chat --mem --ngl 999 --cpu-moe -c 2048
@@ -92,7 +93,8 @@ if "%OP%"=="37" set /p PREG="Pregunta> " & bin\llm.cmd sabiduria "%PREG%"
 if "%OP%"=="38" set /p SIT="Situacion> " & bin\llm.cmd sagacia "%SIT%"
 if "%OP%"=="39" set /p NAPI="Nombre del kit> " & bin\llm.cmd geniusapi "%NAPI%"
 if "%OP%"=="40" bin\llm.cmd cpu
-if "%OP%"=="33" exit /b 0
+if "%OP%"=="41" bin\llm.cmd deportivo
+if "%OP%"=="42" exit /b 0
 echo.
 pause
 goto menu
